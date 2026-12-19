@@ -75,10 +75,23 @@ const EV=[['attend','حضور جلسة','C'],['absent','غياب بدون عذر
 const TST={nostart:'لم يبدأ',prog:'جاري',review:'تحت المراجعة',done:'تم',blocked:'معطّل',cancel:'ملغي'},PRI={low:'منخفضة',med:'متوسطة',high:'عالية',urg:'عاجلة'};
 const STP={active:'نشط',suspended:'موقوف'};
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+const ICON={
+ home:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+ mem:'<circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M17 11.5a3 3 0 1 0 0-6"/><path d="M18 20c0-2.4-.8-4.2-2-5.2"/>',
+ att:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="m9 15.5 2 2 4-4"/>',
+ add:'<circle cx="12" cy="12" r="9"/><path d="M12 8.5v7M8.5 12h7"/>',
+ mine:'<path d="M9 4h6a2 2 0 0 1 2 2v14l-5-3-5 3V6a2 2 0 0 1 2-2Z"/><path d="M9.5 9.5h5"/>',
+ tsk:'<rect x="3.5" y="4.5" width="17" height="16" rx="3"/><path d="m8 12.5 2.2 2.2L16 9.5"/>',
+ log:'<circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/>',
+ set:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.4-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.4l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11a2 2 0 1 1 0 4Z"/>',
+ lead:'<path d="M4 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="10" cy="7" r="3.2"/><path d="m17 9 1.2 1.2L21 7.5"/>'
+};
+let loading=false, netErr=false;
 let me=null,cfg=null,pts=[],evs=[],tasks=[],tab='mem',msg='',banner='';
 let tfilter='all',mf={team:'',st:'',q:''},editId=null,mview=null,mEv=[],mTk=[],delId=null,logRows=[];
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const today=()=>new Date().toISOString().slice(0,10),isAdmin=()=>me?.role==='admin',isLead=()=>me?.role==='lead',v=id=>$(id)?.value;
+const today=()=>{try{return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}catch(e){return new Date().toISOString().slice(0,10)}},isAdmin=()=>me?.role==='admin',isLead=()=>me?.role==='lead',v=id=>$(id)?.value;
+const validTab=k=>isAdmin()?['home','mem','att','add','mine','tsk','log','set'].includes(k):isLead()?['mine','mem','tsk'].includes(k):false;
 const wst=c=>c<=cfg.rev?['review','مراجعة العضوية']:c<=cfg.w2?['w2','إنذار ثانٍ']:c<=cfg.w1?['w1','إنذار أول']:['ok','سليم'];
 const late=t=>t.due&&t.due<today()&&!['done','cancel'].includes(t.status);
 const nm=id=>pts.find(p=>p.id===id)?.name||'— بدون';
@@ -90,6 +103,14 @@ const tl=t=>esc(t||'بدون تيم');
 const filesHtml=t=>{const ps=(t&&t.file_paths)||[];return ps.map((p,i)=>{const base=String(p).split('/').pop()||'';const nmOnly=base.replace(/^\d+_/,'');const ok=/^[A-Za-z0-9][A-Za-z0-9._-]{2,}$/.test(nmOnly);const label=ok?nmOnly:`ملف ${i+1}`;return `<button class="btn g s" data-do="dl" data-path="${esc(p)}" title="${esc(base)}">📎 ${esc(label)}</button>`}).join(' ')};
 const tl2=p=>{const t=(p&&p.teams)||[];return t.length?t.map(x=>esc(x)).join(' + '):'بدون تيم'};
 const myTeams=()=>(me&&me.teams)||[];
+function skel(){
+  const line='<div class="sk sk-line"></div>', w40='<div class="sk sk-line w40"></div>', w60='<div class="sk sk-line w60"></div>';
+  const stats='<div class="grid">'+Array.from({length:6}).map(()=>'<div class="sk sk-stat"></div>').join('')+'</div>';
+  const box='<div class="sk-card">'+w40+line+w60+'</div>';
+  return '<div class="sk-card" aria-busy="true" aria-live="polite"><span class="note">جارٍ تحميل البيانات…</span>'+w60+stats+'</div>'+box+box;
+}
+const ERRBAR=(t)=>`<div class="errbar" role="alert"><span>${esc(t)}</span><button class="btn s" data-do="retry">إعادة المحاولة</button></div>`;
+const EMPTY=(t,s)=>`<div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/></svg><b>${t}</b><span>${s}</span></div>`;
 async function login(){
   const code=norm($('code').value);if(code.length<8){msg='الكود غير مكتمل.';return show()}
   const{error}=await sb.auth.signInWithPassword({email:code.toLowerCase()+'@members.example.com',password:code});
@@ -100,43 +121,64 @@ async function boot(){
   const{data:{session}}=await sb.auth.getSession();if(!session)return show();
   const{data:p}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
   if(!p){await sb.auth.signOut();msg='الحساب مش مربوط بعضو.';return show()}
-  me=p;await load();show();
+  me=p;loading=true;show();await load();loading=false;const h=(location.hash||'').replace('#','');if(h&&validTab(h))tab=h;show();
 }
 async function load(){
-  const[s,q,e,t,l]=await Promise.all([sb.from('settings').select('cfg').single(),sb.from('points_v').select('*').order('name'),
-    sb.from('events').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(60),sb.from('tasks').select('*').order('due',{nullsFirst:false}),sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100)]);
-  const er=s.error||q.error||e.error||t.error;if(er){msg='فشل التحميل: '+er.message;}
-  cfg=s.data?.cfg;pts=q.data||[];evs=e.data||[];tasks=t.data||[];logRows=l?.data||[];
+  let s,q,e,t,l;
+  try{
+    [s,q,e,t,l]=await Promise.all([sb.from('settings').select('cfg').single(),sb.from('points_v').select('*').order('name'),
+      sb.from('events').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(60),sb.from('tasks').select('*').order('due',{nullsFirst:false}),sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100)]);
+  }catch(err){ netErr=true; msg=''; return false }
+  const er=s.error||q.error||e.error||t.error;
+  if(er){
+    const m=String(er.message||'');
+    const offline=/Failed to fetch|NetworkError|Load failed|timeout|fetch/i.test(m);
+    netErr=true; msg=offline?'':'فشل التحميل: '+m;
+    return false;
+  }
+  netErr=false;
+  cfg=s.data?.cfg; pts=q.data||[]; evs=e.data||[]; tasks=t.data||[]; logRows=l?.data||[];
+  return true;
 }
 function show(){
   const A=$('app');$('out').hidden=!me;{const w=$('who');if(w)w.hidden=!me}$('nav').hidden=!me||(!isAdmin()&&!isLead());
   if(isLead()&&!['mine','mem','tsk'].includes(tab))tab='mine';
   if(!me){A.innerHTML=`<div class="card" id="login"><h2>دخول الأعضاء</h2><label>الكود الخاص بيك</label><input id="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters"><button class="btn mt" id="go" style="width:100%">دخول</button><div class="msg mt">${esc(msg)}</div><div class="note mt">الكود شخصي. متبعتوش لحد. لو ضاع كلّم HR.</div></div>`;
     $('go').onclick=login;$('code').onkeydown=e=>{if(e.key==='Enter')login()};return}
-  if(!cfg){A.innerHTML=`<div class="card msg">${esc(msg||'مفيش إعدادات. اتأكد إن schema.sql اتشغّل.')}</div>`;return}
+  if(!cfg&&!loading){A.innerHTML=`<div class="card msg">${esc(msg||'مفيش إعدادات. اتأكد إن schema.sql اتشغّل.')}</div>`;return}
   const tabs=isAdmin()?[['home','الرئيسية'],['mem','الأعضاء'],['att','حضور جلسة'],['add','تسجيل نقاط'],['mine','تاسكاتي'],['tsk','التاسكات'],['log','السجل'],['set','الإعدادات']]:[['mine','تاسكاتي'],['mem','أعضاء تيمي'],['tsk','تاسكات التيم']];
   const whoEl=$('who');
   if(whoEl){const role=isAdmin()?'<span class="ro">مسؤول</span>':isLead()?('<span class="ro">قائد '+esc(me.lead_of||'')+'</span>'):'';
     const tms=(me.teams||[]).join(' + ');
     const label=esc(me.name)+(tms?' · '+esc(tms):'');
-    whoEl.innerHTML='<span class="wn">'+label+'</span>'+role;whoEl.hidden=false;whoEl.title=me.name+(tms?' · '+tms:'')}
-  $('nav').innerHTML=tabs.map(([k,x])=>`<button data-t="${k}" class="${k===tab?'on':''}">${x}</button>`).join('');
-  A.innerHTML=(banner?`<div class="card" style="border-color:#15803d"><b style="color:#15803d">${esc(banner)}</b></div>`:'')+(msg?`<div class="card msg">${esc(msg)}</div>`:'')+(isAdmin()?({home:admHome,mem:admMem,att:admAtt,add:admAdd,mine:myTasksCard,tsk:admTask,log:admLog,set:admSet}[tab])():isLead()?({mine:myTasksCard,mem:leadMem,tsk:leadTask}[tab])():memberView());
-  A.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>acts[b.dataset.do](b));
+    const ini=(me.name||'?').trim().split(/\s+/).slice(0,2).map(w=>(w[0]||'')).join('').toUpperCase();
+    whoEl.innerHTML='<span class="avatar">'+esc(ini)+'</span><span style="min-width:0;overflow:hidden"><span class="wn">'+esc(me.name)+role+'</span><span class="wt">'+esc(tms||'بدون تيم')+'</span></span>';
+    whoEl.hidden=false;whoEl.title=me.name+(tms?' · '+tms:'')}
+  if(loading){A.innerHTML=skel();return}
+  $('nav').innerHTML=tabs.map(([k,x])=>`<button data-t="${k}" class="${k===tab?'on':''}"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${(k==='mem'?ICON.mem:k==='att'?ICON.att:k==='add'?ICON.add:k==='mine'?ICON.mine:k==='tsk'?ICON.tsk:k==='log'?ICON.log:k==='set'?ICON.set:ICON.home)}</svg><span>${x}</span></button>`).join('');
+  const pendHtml=pendingBar();
+  const errHtml=netErr?ERRBAR(pts.length?'تعذر تحديث البيانات من السيرفر. اللي ظاهر تحت آخر نسخة معروفة، وممكن يكون قديم.':'تعذر الاتصال بالسيرفر. اتأكد من الإنترنت وجرّب تاني.'):'';
+  if(netErr&&!pts.length&&!cfg){A.innerHTML=errHtml;return}
+  A.innerHTML=pendHtml+errHtml+(banner?`<div class="okbar" role="status">✓ ${esc(banner)}</div>`:'')+(msg?`<div class="card msg">${esc(msg)}</div>`:'')+(isAdmin()?({home:admHome,mem:admMem,att:admAtt,add:admAdd,mine:myTasksCard,tsk:admTask,log:admLog,set:admSet}[tab])():isLead()?({mine:myTasksCard,mem:leadMem,tsk:leadTask}[tab])():memberView());
+  A.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{
+    if(b.dataset.busy)return; b.dataset.busy='1'; b.setAttribute('aria-busy','true'); b.disabled=true;
+    const t0=b.textContent; b.textContent='جارٍ…';
+    try{ await acts[b.dataset.do](b) } finally { if(document.body.contains(b)){ b.disabled=false; b.removeAttribute('aria-busy'); delete b.dataset.busy; b.textContent=t0 } }
+  });
   A.querySelectorAll('[data-f]').forEach(s=>{s.onchange=()=>{mf[s.dataset.f]=s.value;show()}});
   const tgSel=$('tg');if(tgSel){const sync=()=>{const a=$('tgt'),b=$('tgm');if(a)a.style.display=tgSel.value==='team'?'':'none';if(b)b.style.display=tgSel.value==='one'?'':'none'};tgSel.onchange=sync;sync()}
 }
 function units(list){const out=[],by={};list.forEach(t=>{if(t.group_id){if(!by[t.group_id]){by[t.group_id]={gid:t.group_id,rows:[]};out.push(by[t.group_id])}by[t.group_id].rows.push(t)}else out.push({row:t})});return out}
 function gsum(u){const d=u.rows.filter(t=>['review','done'].includes(t.status)).length;return d+' من '+u.rows.length+' سلّموا'}
-function myTasksCard(){return `<div class="card"><h2>تاسكاتي</h2><div class="tw"><table><tr><th>التاسك</th><th>الديدلاين</th><th>الحالة</th><th>تسليم</th></tr>${myTaskRows()||'<tr><td colspan="4" class="note">مفيش تاسكات.</td></tr>'}</table></div></div>`}
-function myTaskRows(){return ([].concat(tasks).filter(t=>t.assignee===me.id)).map(t=>`<tr><td><b>${esc(t.title)}</b>${t.link?`<div class="note">${esc(t.link)}</div>`:''}</td><td>${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td><span class="b">${TST[t.status]}</span></td><td>${filesHtml(t)}${['done','cancel'].includes(t.status)?'':`<div class="subform"><input id="l${t.id}" placeholder="لينك التسليم https://…"> <input id="n${t.id}" placeholder="ملاحظة (اختياري)"> <input id="f${t.id}" type="file" multiple> <button class="btn s" data-do="sub" data-id="${t.id}">${t.status==='review'?'تعديل التسليم':'تسليم'}</button></div>`}</td></tr>`).join('')}
+function myTasksCard(){return `<div class="card"><h2>تاسكاتي</h2><div class="tw"><table><tr><th>التاسك</th><th>الديدلاين</th><th>الحالة</th><th>تسليم</th></tr>${myTaskRows()||'<tr><td colspan="4">'+EMPTY('مفيش تاسكات','التاسكات اللي بتتسند لك هتظهر هنا.')+'</td></tr>'}</table></div></div>`}
+function myTaskRows(){return ([].concat(tasks).filter(t=>t.assignee===me.id)).map(t=>`<tr><td data-l="التاسك"><b>${esc(t.title)}</b>${t.link?`<div class="note">${esc(t.link)}</div>`:''}</td><td data-l="الديدلاين">${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td data-l="الحالة"><span class="b">${TST[t.status]}</span></td><td>${filesHtml(t)}${['done','cancel'].includes(t.status)?'':`<div class="subform"><input id="l${t.id}" placeholder="لينك التسليم https://…"> <input id="n${t.id}" placeholder="ملاحظة (اختياري)"> <input id="f${t.id}" type="file" multiple> <button class="btn s" data-do="sub" data-id="${t.id}">${t.status==='review'?'تعديل التسليم':'تسليم'}</button></div>`}</td></tr>`).join('')}
 
 function memberView(){
   const p=pts[0]||{commitment:cfg.start,achievement:0},tot=p.commitment+p.achievement,w=wst(p.commitment),pc=Math.min(100,Math.round(tot/cfg.lead*100));
   return`<div class="card"><h2>أهلًا ${esc(me.name)} <span class="b">${tl2(me)}</span></h2><div class="grid"><div class="stat"><b>${p.commitment}</b><span>نقاط الالتزام</span></div><div class="stat"><b>${p.achievement}</b><span>نقاط الإنجاز</span></div><div class="stat"><b>${tot}</b><span>الإجمالي</span></div></div>
   <div class="mt"><span class="b ${w[0]}">${w[1]}</span></div><div class="mt note">الطريق للقيادة: ${tot} من ${cfg.lead}</div><div class="bar"><i style="width:${pc}%"></i></div></div>
   ${myTasksCard()}
-  <div class="card"><h2>سجل نقاطي</h2><div class="tw"><table><tr><th>التاريخ</th><th>الحدث</th><th>النقاط</th><th>ملاحظة</th></tr>${evs.map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.label)}</td><td><span class="b ${e.pts<0?'er':'ok'}">${e.pts>0?'+':''}${e.pts}</span></td><td class="note">${esc(e.note||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="note">مفيش أحداث لسه.</td></tr>'}</table></div></div>`;
+  <div class="card"><h2>سجل نقاطي</h2><div class="tw"><table><tr><th>التاريخ</th><th>الحدث</th><th>النقاط</th><th>ملاحظة</th></tr>${evs.map(e=>`<tr><td data-l="التاريخ">${esc(e.date)}</td><td data-l="الحدث">${esc(e.label)}</td><td data-l="النقاط"><span class="b ${e.pts<0?'er':'ok'}">${e.pts>0?'+':''}${e.pts}</span></td><td data-l="ملاحظة" class="note">${esc(e.note||'')}</td></tr>`).join('')||'<tr><td colspan="4">'+EMPTY('مفيش أحداث لسه','أول ما تتسجل لك نقاط هتظهر هنا بالتفصيل.')+'</td></tr>'}</table></div></div>`;
 }
 function memFilters(){
   return `<div class="row"><div><label>الفريق</label><select data-f="team"><option value="">كل الفرق</option>${TEAMS.map(t=>`<option${mf.team===t?' selected':''}>${t}</option>`).join('')}</select></div>
@@ -167,8 +209,8 @@ function editCard(){
 function memDetail(){
   const p=pts.find(x=>x.id===mview);if(!p)return '';
   const tot=p.commitment+p.achievement,w=wst(p.commitment),pc=Math.min(100,Math.round(tot/cfg.lead*100));
-  const er=mEv.map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(e.label)}</td><td><span class="b ${e.pts<0?'er':'ok'}">${e.pts>0?'+':''}${e.pts}</span></td><td class="note">${esc(e.note||'')}</td></tr>`).join('')||'<tr><td colspan="4" class="note">مفيش أحداث.</td></tr>';
-  const tr=mTk.map(t=>`<tr><td><b>${esc(t.title)}</b>${t.link?`<div class="note">${esc(t.link)}</div>`:''}</td><td>${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td><span class="b">${TST[t.status]}</span></td></tr>`).join('')||'<tr><td colspan="3" class="note">مفيش تاسكات.</td></tr>';
+  const er=mEv.map(e=>`<tr><td data-l="التاريخ">${esc(e.date)}</td><td data-l="الحدث">${esc(e.label)}</td><td data-l="النقاط"><span class="b ${e.pts<0?'er':'ok'}">${e.pts>0?'+':''}${e.pts}</span></td><td data-l="ملاحظة" class="note">${esc(e.note||'')}</td></tr>`).join('')||'<tr><td colspan="4">'+EMPTY('مفيش أحداث','مفيش أي حدث نقاط مسجل للعضو ده.')+'</td></tr>';
+  const tr=mTk.map(t=>`<tr><td data-l="التاسك"><b>${esc(t.title)}</b>${t.link?`<div class="note">${esc(t.link)}</div>`:''}</td><td data-l="الديدلاين">${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td data-l="الحالة"><span class="b">${TST[t.status]}</span></td></tr>`).join('')||'<tr><td colspan="3">'+EMPTY('مفيش تاسكات','مفيش تاسكات مسندة للعضو ده.')+'</td></tr>';
   return `<div class="card"><button class="btn g s" data-do="closemem">← رجوع للأعضاء</button></div>
   <div class="card"><h2>${esc(p.name)} <span class="b">${esc(p.member_no)}</span> <span class="b">${tl2(p)}</span> ${p.role==='admin'?'<span class="b">مسؤول</span>':p.role==='lead'?'<span class="b">قائد '+(p.lead_of?esc(p.lead_of):'تيم')+'</span>':'<span class="b">عضو</span>'} ${p.status==='active'?'<span class="b ok">نشط</span>':'<span class="b er">موقوف</span>'}</h2>
   <div class="grid"><div class="stat"><b>${p.commitment}</b><span>نقاط الالتزام</span></div><div class="stat"><b>${p.achievement}</b><span>نقاط الإنجاز</span></div><div class="stat"><b>${tot}</b><span>الإجمالي</span></div><div class="stat"><b>${w[1]}</b><span>الوضع</span></div></div>
@@ -182,29 +224,90 @@ function delCard(){
 }
 const fmtDate=s=>s?new Date(s).toLocaleString("ar-EG",{dateStyle:"short",timeStyle:"short"}):"";
 async function log(action,target,details){try{await sb.from("activity_log").insert({actor_id:me.id,action,target:target||null,details:details||null})}catch(e){}}
+const PKEY='dosera_pending:', AKEY='dosera_active:';
+const newKey=()=>{try{return crypto.randomUUID()}catch(e){return 'k'+Date.now()+Math.random().toString(36).slice(2)}};
+function pendRead(id){try{return JSON.parse(localStorage.getItem(PKEY+id)||'null')}catch(e){return null}}
+function pendAll(){const out=[];try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith(PKEY)){const rec=pendRead(k.slice(PKEY.length));if(rec)out.push(rec)}}}catch(e){}return out}
+function pendStart(form,payload){
+  const active=localStorage.getItem(AKEY+form);
+  if(active){const rec=pendRead(active);
+    if(rec){ if(JSON.stringify(rec.payload)===JSON.stringify(payload)) return {id:rec.id,reused:true,rec};
+      } }
+  const id=newKey();
+  const rec={id,form,payload,ts:Date.now()};
+  localStorage.setItem(PKEY+id,JSON.stringify(rec));
+  localStorage.setItem(AKEY+form,id);
+  return {id,reused:false,rec};
+}
+function pendDone(form,id){try{localStorage.removeItem(PKEY+id);if(localStorage.getItem(AKEY+form)===id)localStorage.removeItem(AKEY+form)}catch(e){}}
+function pendDrop(form,id){pendDone(form,id)}
+function pendingBar(){
+  const list=pendAll(); if(!list.length)return '';
+  return `<div class="errbar" role="status"><span>فيه ${list.length} عملية لسه ما اتأكدتش (${list.map(r=>r.form).join(' · ')}).</span>
+    <button class="btn s" data-do="pendretry">إنهاء العمليات المعلقة</button></div>`;
+}
+async function pendRetryAll(){
+  const list=pendAll(); let ok=0,fail=0;
+  for(const rec of list){
+    try{
+      let r;
+      const args={...rec.payload,p_request:rec.id};
+      if(rec.form==='points') r=await sb.rpc('add_points',args);
+      else if(rec.form==='attendance') r=await sb.rpc('record_attendance',args);
+      else if(rec.form.startsWith('approve:')) r=await sb.rpc('approve_task_atomic',args);
+      else { pendDone(rec.form,rec.id); continue; }
+      if(r.error){ fail++; } else { pendDone(rec.form,rec.id); ok++; }
+    }catch(e){ fail++; }
+  }
+  await load();
+  banner=ok?('اتأكد '+ok+' عملية معلقة'+(fail?('، وفشل '+fail):'')+'.'):'';
+  msg=fail?('فيه '+fail+' عملية معلقة لسه محتاجة محاولة تانية.'):'';
+  show();
+}
+async function zeroRowMsg(table,id,verb){
+  const chk=await sb.from(table).select('id').eq('id',id);
+  if((chk.data||[]).length)return `مش من حقك ${verb} السجل ده.`;
+  return isAdmin()?'السجل مش موجود، أو اتحذف قبل كده.':`مش من حقك ${verb} السجل ده، أو السجل مش موجود.`;
+}
+async function mustAffect(res,table,id,verb){
+  if(res.error)return {ok:false,msg:'فشل: '+res.error.message};
+  const n=(res.data||[]).length;
+  if(n>0)return {ok:true,n};
+  return {ok:false,msg:await zeroRowMsg(table,id,verb)};
+}
 async function approveTask(t){
   if(t.assignee===me.id)return{err:"مينفعش تعتمد تاسك بتاعك، خلي مسؤول تاني يعتمده."};
-  const u=await sb.from("tasks").update({status:"done"}).eq("id",t.id);
-  if(u.error)return{err:"فشل الاعتماد: "+u.error.message};
-  if(t.assignee&&!t.awarded){
-    const onTime=!t.due||(t.submitted_at||"").slice(0,10)<=t.due;
-    const ks=["submit",...(onTime?["ontime"]:[])].map(k=>{const e=EV.find(x=>x[0]===k);return{member_id:t.assignee,type:k,label:e[1],cat:e[2],pts:cfg.vals[k],date:today(),note:"تاسك: "+t.title}});
-    const i=await sb.from("events").insert(ks);
-    if(i.error)return{err:"اتعمد التاسك لكن النقاط فشلت: "+i.error.message};
-    await sb.from("tasks").update({awarded:true}).eq("id",t.id);
+  const form='approve:'+t.id, payload={p_task:t.id};
+  const p=pendStart(form,payload);
+  const r=await sb.rpc('approve_task_atomic',{...payload,p_request:p.id});
+  if(r.error){
+    const m=String(r.error.message||'');
+    if(/different payload|conflict/i.test(m))return{err:"المفتاح ده اتستخدم قبل كده لعملية تانية."};
+    if(/task not in review/i.test(m))return{err:"التاسك مش في حالة مراجعة."};
+    if(/task not found/i.test(m))return{err:"التاسك مش موجود، أو اتحذف قبل كده."};
+    if(/self approval/i.test(m))return{err:"مينفعش تعتمد تاسك بتاعك."};
+    if(/not allowed/i.test(m))return{err:"مش من حقك تعتمد التاسك ده."};
+    return{err:"فشل الاعتماد: "+m};
   }
-  return{};
+  pendDone(form,p.id);
+  const d=r.data||{};
+  return{ok:true,already:d.status==='already',rows:d.points_rows||0,ontime:!!d.ontime};
 }
 function logTable(rows){
-  if(!rows.length)return '<div class="note">مفيش عمليات مسجلة لسه.</div>';
-  return `<div class="tw"><table><tr><th>الوقت</th><th>العملية</th><th>التفاصيل</th><th>بواسطة</th></tr>${rows.map(r=>`<tr><td>${esc(fmtDate(r.created_at))}</td><td><b>${esc(r.action)}</b></td><td class="note">${esc(r.target||"")}</td><td>${esc(nm(r.actor_id))}</td></tr>`).join("")}</table></div>`;
+  if(!rows.length)return EMPTY('مفيش عمليات مسجلة','أي عملية إدارية هتتسجل هنا أول ما تحصل.');
+  return `<div class="tw"><table><tr><th>الوقت</th><th>العملية</th><th>التفاصيل</th><th>بواسطة</th></tr>${rows.map(r=>`<tr><td data-l="الوقت">${esc(fmtDate(r.created_at))}</td><td data-l="العملية"><b>${esc(r.action)}</b></td><td data-l="التفاصيل" class="note">${esc(r.target||"")}</td><td data-l="بواسطة">${esc(nm(r.actor_id))}</td></tr>`).join("")}</table></div>`;
 }
 function admHome(){
+  const rev0=tasks.filter(t=>t.status==="review");
+  const todayTxt=new Date().toLocaleDateString("ar-EG",{weekday:"long",day:"numeric",month:"long"});
+  const hero=`<div class="card hero"><h2>أهلاً ${esc(me.name)} 👋</h2><div class="sub">${esc(todayTxt)} · لوحة إدارة DOSERA</div>
+   <div class="hstat"><div><b>${cnt().length}</b><span>عضو نشط</span></div><div><b>${rev0.length}</b><span>مستني مراجعة</span></div><div><b>${tasks.filter(t=>t.status==="prog").length}</b><span>تاسك جاري</span></div></div>
+   <div class="qa"><button class="btn" data-do="goreview">مراجعة التسليمات (${rev0.length})</button></div></div>`;
   const rev=tasks.filter(t=>t.status==="review");
   const w1=cnt().filter(p=>wst(p.commitment)[0]==="w1").length;
   const w2=cnt().filter(p=>wst(p.commitment)[0]==="w2").length;
   const susp=cnt().filter(p=>p.status==="suspended").length;
-  return `<div class="card"><h2>الرئيسية</h2><div class="grid">
+  return hero+`<div class="grid">
    <div class="stat"><b>${rev.length}</b><span>تاسكات مستنية مراجعة</span></div>
    <div class="stat"><b>${w1}</b><span>أعضاء عليهم إنذار أول</span></div>
    <div class="stat"><b>${w2}</b><span>أعضاء عليهم إنذار ثانٍ</span></div>
@@ -220,7 +323,7 @@ function admMem(){
   const rev=tasks.filter(t=>t.status==='review').length;
   const list=filtered();
   const rows=list.map(p=>{const w=wst(p.commitment),t=p.commitment+p.achievement;
-    return `<tr><td>${esc(p.member_no)}</td><td><b style="cursor:pointer;text-decoration:underline" data-do="openmem" data-id="${p.id}">${esc(p.name)}</b>${p.role==='admin'?' <span class="b">مسؤول</span>':p.role==='lead'?' <span class="b">قائد '+(p.lead_of?esc(p.lead_of):'تيم')+'</span>':''}${stBadge(p)}</td><td>${tl2(p)}</td><td>${p.commitment}</td><td>${p.achievement}</td><td><b>${t}</b></td><td><span class="b ${w[0]}">${w[1]}</span> ${t>=cfg.lead?'<span class="b ok">👑</span>':''}</td><td><button class="btn g s" data-do="editmem" data-id="${p.id}">تعديل</button> <button class="btn g s" data-do="resetcode" data-no="${esc(p.member_no)}">كود جديد</button>${p.id===me.id?'':` <button class="btn g s" data-do="delmem" data-id="${p.id}" style="color:#b91c1c;border-color:#b91c1c">حذف</button>`}</td></tr>`}).join('')||'<tr><td colspan="8" class="note">مفيش أعضاء مطابقين للفلتر.</td></tr>';
+    return `<tr><td data-l="الرقم">${esc(p.member_no)}</td><td data-l="الاسم"><b style="cursor:pointer;text-decoration:underline" data-do="openmem" data-id="${p.id}">${esc(p.name)}</b>${p.role==='admin'?' <span class="b">مسؤول</span>':p.role==='lead'?' <span class="b">قائد '+(p.lead_of?esc(p.lead_of):'تيم')+'</span>':''}${stBadge(p)}</td><td data-l="الفريق">${tl2(p)}</td><td data-l="الالتزام">${p.commitment}</td><td data-l="الإنجاز">${p.achievement}</td><td data-l="الإجمالي"><b>${t}</b></td><td data-l="الوضع"><span class="b ${w[0]}">${w[1]}</span> ${t>=cfg.lead?'<span class="b ok">👑</span>':''}</td><td data-l="إجراءات"><div class="acts"><button class="btn g s" data-do="editmem" data-id="${p.id}">تعديل</button> <button class="btn g s" data-do="resetcode" data-no="${esc(p.member_no)}">كود جديد</button>${p.id===me.id?'':` <button class="btn g s" data-do="delmem" data-id="${p.id}" style="color:#b91c1c;border-color:#b91c1c">حذف</button>`}</div></td></tr>`}).join('')||'<tr><td colspan="8">'+EMPTY('مفيش أعضاء مطابقين','جرّب تغيّر الفريق أو الوضع أو كلمة البحث.')+'</td></tr>';
   return `<div class="card"><div class="grid">${[['الأعضاء',cnt().length],['إنذار أول',cnt().filter(p=>wst(p.commitment)[0]==='w1').length],['إنذار ثانٍ',cnt().filter(p=>wst(p.commitment)[0]==='w2').length],['مراجعة العضوية',pts.filter(p=>wst(p.commitment)[0]==='review').length],['مؤهلون للقيادة',pts.filter(p=>p.commitment+p.achievement>=cfg.lead).length],['تاسكات متأخرة',tasks.filter(late).length],['تاسكات مستنية مراجعة',rev]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('')}</div>
   <div class="mt"><button class="btn" data-do="goreview">افتح التاسكات تحت المراجعة (${rev})</button></div></div>
   ${delId?delCard():''}
@@ -230,37 +333,37 @@ function admMem(){
 }
 function admAdd(){
   return`<div class="card"><h2>تسجيل نقاط</h2><div class="row"><div><label>العضو</label><select id="pm">${cnt().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div><label>الحدث</label><select id="pe">${EV.map(e=>`<option value="${e[0]}">${e[1]} (${cfg.vals[e[0]]>0?'+':''}${cfg.vals[e[0]]})</option>`).join('')}</select></div><div><label>التاريخ</label><input id="pd" type="date" value="${today()}"></div><div><label>ملاحظة</label><input id="pn"></div><button class="btn" data-do="addp">تسجيل</button></div></div>
-  <div class="card"><h2>آخر الأحداث</h2><div class="tw"><table><tr><th>التاريخ</th><th>العضو</th><th>الحدث</th><th>النقاط</th><th></th></tr>${evs.slice(0,30).map(e=>`<tr><td>${esc(e.date)}</td><td>${esc(nm(e.member_id))}</td><td>${esc(e.label)}</td><td>${e.pts>0?'+':''}${e.pts}</td><td><button class="btn g s" data-do="delev" data-id="${e.id}">حذف</button></td></tr>`).join('')}</table></div></div>`;
+  <div class="card"><h2>آخر الأحداث</h2><div class="tw"><table><tr><th>التاريخ</th><th>العضو</th><th>الحدث</th><th>النقاط</th><th></th></tr>${evs.slice(0,30).map(e=>`<tr><td data-l="التاريخ">${esc(e.date)}</td><td data-l="العضو">${esc(nm(e.member_id))}</td><td data-l="الحدث">${esc(e.label)}</td><td data-l="النقاط">${e.pts>0?'+':''}${e.pts}</td><td><button class="btn g s" data-do="delev" data-id="${e.id}">حذف</button></td></tr>`).join('')}</table></div></div>`;
 }
 function admTask(){
   const rev=tasks.filter(t=>t.status==='review').length;
   const list=tfilter==='review'?tasks.filter(t=>t.status==='review'):tasks;
-  const admRow=t=>`<tr><td><b>${esc(t.title)}</b>${t.link?`<div class="note"><a href="${/^https?:\/\//i.test(t.link)?esc(t.link):'#'}" target="_blank" rel="noopener noreferrer">${esc(t.link)}</a> ${esc(t.sub_note||'')}</div>`:''}${filesHtml(t)?`<div class="mt">${filesHtml(t)}</div>`:''}</td><td>${esc(t.team||'')}</td><td>${esc(nm(t.assignee))}</td><td>${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td><span class="b">${TST[t.status]}</span></td><td>${t.assignee===me.id&&!['done','cancel'].includes(t.status)?`<div class="subform"><input id="l${t.id}" placeholder="لينك التسليم https://…"> <input id="n${t.id}" placeholder="ملاحظة (اختياري)"> <input id="f${t.id}" type="file" multiple> <button class="btn s" data-do="sub" data-id="${t.id}">${t.status==='review'?'تعديل التسليم':'تسليم'}</button></div>`:''}${t.status==='review'&&t.assignee!==me.id?`<button class="btn s" data-do="ok" data-id="${t.id}">اعتماد + نقاط</button> <button class="btn g s" data-do="back" data-id="${t.id}">رجوع للتعديل</button>`:''}${t.assignee===me.id&&t.status==='review'?'<div class="note">مينفعش تعتمد تاسك بتاعك — مستني مسؤول تاني يعتمده.</div>':''}<button class="btn g s" data-do="deltk" data-id="${t.id}">حذف</button></td></tr>`;
+  const admRow=t=>`<tr><td data-l="التاسك"><b>${esc(t.title)}</b>${t.link?`<div class="note"><a href="${/^https?:\/\//i.test(t.link)?esc(t.link):'#'}" target="_blank" rel="noopener noreferrer">${esc(t.link)}</a> ${esc(t.sub_note||'')}</div>`:''}${filesHtml(t)?`<div class="mt">${filesHtml(t)}</div>`:''}</td><td data-l="الفريق">${esc(t.team||'')}</td><td data-l="المسؤول">${esc(nm(t.assignee))}</td><td data-l="الديدلاين">${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td data-l="الحالة"><span class="b">${TST[t.status]}</span></td><td data-l="إجراءات">${t.assignee===me.id&&!['done','cancel'].includes(t.status)?`<div class="subform"><input id="l${t.id}" placeholder="لينك التسليم https://…"> <input id="n${t.id}" placeholder="ملاحظة (اختياري)"> <input id="f${t.id}" type="file" multiple> <button class="btn s" data-do="sub" data-id="${t.id}">${t.status==='review'?'تعديل التسليم':'تسليم'}</button></div>`:''}${t.status==='review'&&t.assignee!==me.id?`<button class="btn s" data-do="ok" data-id="${t.id}">اعتماد + نقاط</button> <button class="btn g s" data-do="back" data-id="${t.id}">رجوع للتعديل</button>`:''}${t.assignee===me.id&&t.status==='review'?'<div class="note">مينفعش تعتمد تاسك بتاعك — مستني مسؤول تاني يعتمده.</div>':''}<button class="btn g s" data-do="deltk" data-id="${t.id}">حذف</button></td></tr>`;
   const rows=units(list).map(u=>{
     if(!u.gid)return admRow(u.row);
-    const head=`<tr><td><b>${esc(u.rows[0].title)}</b> <span class="b">جماعي</span><div class="note">${gsum(u)}</div></td><td>${esc(u.rows[0].team||'')}</td><td class="note">كل التيم (${u.rows.length})</td><td>${esc(u.rows[0].due||'')}</td><td>—</td><td><button class="btn g s" data-do="tg" data-g="${u.gid}">فتح/قفل</button>${u.rows.some(t=>t.status==='review')?` <button class="btn s" data-do="okg" data-g="${u.gid}">اعتماد كل اللي سلّم</button>`:''}</td></tr>`;
+    const head=`<tr><td data-l="التاسك"><b>${esc(u.rows[0].title)}</b> <span class="b">جماعي</span><div class="note">${gsum(u)}</div></td><td>${esc(u.rows[0].team||'')}</td><td data-l="المسؤول" class="note">كل التيم (${u.rows.length})</td><td data-l="الديدلاين">${esc(u.rows[0].due||'')}</td><td data-l="الحالة">—</td><td><button class="btn g s" data-do="tg" data-g="${u.gid}">فتح/قفل</button>${u.rows.some(t=>t.status==='review')?` <button class="btn s" data-do="okg" data-g="${u.gid}">اعتماد كل اللي سلّم</button>`:''}</td></tr>`;
     return head+u.rows.map(t=>admRow(t).replace('<tr>','<tr class="ch g-'+u.gid+'">')).join('');
   }).join('');
   return`<div class="card"><h2>تاسك جديد</h2><div class="row"><div><label>العنوان</label><input id="tt"></div><div id="tgt"><label>الفريق</label><select id="tm">${TEAMS.map(t=>`<option>${t}</option>`).join('')}</select></div><div><label>المستهدف</label><select id="tg"><option value="all" selected>كل التيمات</option><option value="team">تيم معين</option><option value="one">عضو معين</option></select></div><div id="tgm"><label>المسؤول</label><select id="tw"><option value="">— بدون —</option>${cnt().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div><label>الأولوية</label><select id="tp">${opt(PRI,'med')}</select></div><div><label>الديدلاين</label><input id="td" type="date"></div><button class="btn" data-do="addt">إضافة</button></div></div>
   <div class="card"><div class="row"><button class="btn ${tfilter==='all'?'':'g'}" data-do="tf_all">كل التاسكات (${tasks.length})</button><button class="btn ${tfilter==='review'?'':'g'}" data-do="tf_rev">تحت المراجعة (${rev})</button></div></div>
-  <div class="card"><div class="tw"><table><tr><th>التاسك</th><th>الفريق</th><th>المسؤول</th><th>الديدلاين</th><th>الحالة</th><th></th></tr>${rows||'<tr><td colspan="6" class="note">مفيش تاسكات في الفلتر ده.</td></tr>'}</table></div></div>`;
+  <div class="card"><div class="tw"><table><tr><th>التاسك</th><th>الفريق</th><th>المسؤول</th><th>الديدلاين</th><th>الحالة</th><th></th></tr>${rows||'<tr><td colspan="6">'+EMPTY('مفيش تاسكات في الفلتر ده','غيّر الفلتر أو ضيف تاسك جديد من الفورم فوق.')+'</td></tr>'}</table></div></div>`;
 }
 function leadMem(){
   if(mview)return memDetail();
   const list=cnt();
   const rows=list.map(p=>{const w=wst(p.commitment),t=p.commitment+p.achievement;
-    return `<tr><td>${esc(p.member_no)}</td><td><b style="cursor:pointer;text-decoration:underline" data-do="openmem" data-id="${p.id}">${esc(p.name)}</b>${p.role==='lead'?' <span class="b">قائد '+(p.lead_of?esc(p.lead_of):'تيم')+'</span>':''}${stBadge(p)}</td><td>${p.commitment}</td><td>${p.achievement}</td><td><b>${t}</b></td><td><span class="b ${w[0]}">${w[1]}</span></td></tr>`}).join('')||'<tr><td colspan="6" class="note">مفيش أعضاء في تيمك.</td></tr>';
+    return `<tr><td data-l="الرقم">${esc(p.member_no)}</td><td data-l="الاسم"><b style="cursor:pointer;text-decoration:underline" data-do="openmem" data-id="${p.id}">${esc(p.name)}</b>${p.role==='lead'?' <span class="b">قائد '+(p.lead_of?esc(p.lead_of):'تيم')+'</span>':''}${stBadge(p)}</td><td data-l="الالتزام">${p.commitment}</td><td data-l="الإنجاز">${p.achievement}</td><td data-l="الإجمالي"><b>${t}</b></td><td data-l="الوضع"><span class="b ${w[0]}">${w[1]}</span></td></tr>`}).join('')||'<tr><td colspan="6">'+EMPTY('مفيش أعضاء في تيمك','لسه محدش اتضاف للتيم ده.')+'</td></tr>';
   return `<div class="card"><h2>أعضاء تيمي — ${esc(me.lead_of||'بدون تيم')}</h2><div class="grid">${[['الأعضاء',list.length],['إنذار أول',list.filter(p=>wst(p.commitment)[0]==='w1').length],['إنذار ثانٍ',list.filter(p=>wst(p.commitment)[0]==='w2').length],['مراجعة العضوية',list.filter(p=>wst(p.commitment)[0]==='review').length]].map(([l,n])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('')}</div></div>
   <div class="card"><div class="tw"><table><tr><th>الرقم</th><th>الاسم</th><th>التزام</th><th>إنجاز</th><th>إجمالي</th><th>الوضع</th></tr>${rows}</table></div><div class="note mt">بتشوف أعضاء تيمك بس. اضغط على الاسم تشوف أحداثه وتاسكاته.</div></div>`;
 }
 function leadTask(){
   const rev=tasks.filter(t=>t.status==='review').length;
-  const leadRow=t=>`<tr><td><b>${esc(t.title)}</b>${t.link?`<div class="note"><a href="${/^https?:\/\//i.test(t.link)?esc(t.link):'#'}" target="_blank" rel="noopener noreferrer">${esc(t.link)}</a> ${esc(t.sub_note||'')}</div>`:''}${filesHtml(t)?`<div class="mt">${filesHtml(t)}</div>`:''}</td><td>${esc(nm(t.assignee))}</td><td>${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td><span class="b">${TST[t.status]}</span></td></tr>`;
+  const leadRow=t=>`<tr><td data-l="التاسك"><b>${esc(t.title)}</b>${t.link?`<div class="note"><a href="${/^https?:\/\//i.test(t.link)?esc(t.link):'#'}" target="_blank" rel="noopener noreferrer">${esc(t.link)}</a> ${esc(t.sub_note||'')}</div>`:''}${filesHtml(t)?`<div class="mt">${filesHtml(t)}</div>`:''}</td><td data-l="المسؤول">${esc(nm(t.assignee))}</td><td data-l="الديدلاين">${esc(t.due||'')} ${late(t)?'<span class="b er">متأخر</span>':''}</td><td data-l="الحالة"><span class="b">${TST[t.status]}</span></td></tr>`;
   const rows=units(tasks).map(u=>{
     if(!u.gid)return leadRow(u.row);
-    const head=`<tr><td><b>${esc(u.rows[0].title)}</b> <span class="b">جماعي</span><div class="note">${gsum(u)}</div></td><td class="note">كل التيم (${u.rows.length})</td><td>${esc(u.rows[0].due||'')}</td><td>—</td><td><button class="btn g s" data-do="tg" data-g="${u.gid}">فتح/قفل</button></td></tr>`;
+    const head=`<tr><td data-l="التاسك"><b>${esc(u.rows[0].title)}</b> <span class="b">جماعي</span><div class="note">${gsum(u)}</div></td><td data-l="المسؤول" class="note">كل التيم (${u.rows.length})</td><td data-l="الديدلاين">${esc(u.rows[0].due||'')}</td><td data-l="الحالة">—</td><td><button class="btn g s" data-do="tg" data-g="${u.gid}">فتح/قفل</button></td></tr>`;
     return head+u.rows.map(t=>leadRow(t).replace('<tr>','<tr class="ch g-'+u.gid+'">')).join('');
-  }).join('')||'<tr><td colspan="4" class="note">مفيش تاسكات لتيمك.</td></tr>';
+  }).join('')||'<tr><td colspan="4">'+EMPTY('مفيش تاسكات لتيمك','أول تاسك تضيفه لتيمك هيظهر هنا.')+'</td></tr>';
   return `<div class="card"><h2>تاسك جديد لتيم ${esc(me.lead_of||'بدون تيم')}</h2><div class="row"><div><label>العنوان</label><input id="tt"></div><div id="tgt"><label>الفريق</label><select id="tm"${me.lead_of?' disabled':''}>${me.lead_of?`<option value="${me.lead_of}">${me.lead_of}</option>`:'<option value="">بدون تيم</option>'}</select></div><div><label>المستهدف</label><select id="tg"><option value="all" selected>كل التيمات</option><option value="team">تيم معين</option><option value="one">عضو معين</option></select></div><div id="tgm"><label>المسؤول</label><select id="tw"><option value="">— بدون —</option>${cnt().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div><div><label>الأولوية</label><select id="tp">${opt(PRI,'med')}</select></div><div><label>الديدلاين</label><input id="td" type="date"></div><button class="btn" data-do="addt">إضافة</button></div><div class="note mt">القائد بيضيف تاسكات لتيمه بس. اعتماد التاسكات وتسجيل النقاط للأدمن.</div></div>
   <div class="card"><h2>تاسكات تيم ${esc(me.lead_of||'')} (${tasks.length}) — ${rev} تحت المراجعة</h2><div class="tw"><table><tr><th>التاسك</th><th>المسؤول</th><th>الديدلاين</th><th>الحالة</th><th></th></tr>${rows}</table></div></div>`;
 }
@@ -272,8 +375,8 @@ function admSet(){
   <div class="mt"><button class="btn" data-do="saveset">حفظ الإعدادات</button></div></div>`;
 }
 function admAtt(){
-  const rows=cnt().map(p=>`<tr><td>${esc(p.member_no)}</td><td><b>${esc(p.name)}</b></td><td>${esc(p.team)}</td><td><select id="a_${p.id}">${ATT.map(([k,x])=>`<option value="${k}"${k==='present'?' selected':''}>${x}</option>`).join('')}</select></td></tr>`).join('');
-  return `<div class="card"><h2>حضور جلسة</h2><div class="row"><div><label>تاريخ الجلسة</label><input id="ad" type="date" value="${today()}"></div><div><label>ملاحظة (تتضاف للكل)</label><input id="an"></div><button class="btn" data-do="saveatt">تسجيل الحضور للكل</button></div><div class="note mt">حضر +1 · غياب بدون عذر -1 · تأخير -1 · غياب بعذر من غير نقاط.</div></div>
+  const rows=cnt().map(p=>`<tr><td data-l="الرقم">${esc(p.member_no)}</td><td data-l="الاسم"><b>${esc(p.name)}</b></td><td data-l="الفريق">${esc(p.team)}</td><td><select id="a_${p.id}">${ATT.map(([k,x])=>`<option value="${k}"${k==='present'?' selected':''}>${x}</option>`).join('')}</select></td></tr>`).join('');
+  return `<div class="card"><h2>حضور جلسة</h2><div class="row"><div><label>تاريخ الجلسة</label><div class="note" style="padding-top:8px"><b>${today()}</b> (بتوقيت القاهرة، بيتحدد في السيرفر)</div></div><div><label>ملاحظة (تتضاف للكل)</label><input id="an"></div><button class="btn" data-do="saveatt">تسجيل الحضور للكل</button></div><div class="note mt">حضر +1 · غياب بدون عذر -1 · تأخير -1 · غياب بعذر من غير نقاط.</div></div>
   <div class="card"><div class="tw"><table><tr><th>الرقم</th><th>الاسم</th><th>الفريق</th><th>الحالة</th></tr>${rows}</table></div></div>`;
 }
 const ATT=[['present','حضر'],['excused','غياب بعذر'],['absent','غياب بدون عذر'],['late','تأخير']];
@@ -285,14 +388,22 @@ function dlCSV(){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='dosera-points-'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();
   banner='تم تنزيل ملف CSV.';show();
 }
-async function run(q){const r=await q;if(r.error){msg='فشل: '+r.error.message}else msg='';await load();show()}
+async function run(q,okTxt){loading=true;show();const r=await q;loading=false;if(r.error){msg='فشل: '+r.error.message}else{msg='';banner=okTxt||'تم تنفيذ العملية.'}await load();show()}
 const acts={
-  addp:async()=>{const k=v('pe'),e=EV.find(x=>x[0]===k);const mid=v('pm');const r=await sb.from('events').insert({member_id:mid,type:k,label:e[1],cat:e[2],pts:cfg.vals[k],date:v('pd')||today(),note:v('pn')||null});if(!r.error)await log('تسجيل نقاط',nm(mid)+' — '+e[1],{member:mid,type:k,pts:cfg.vals[k]});if(r.error){msg='فشل: '+r.error.message}else msg='';await load();show()},
-  delev:async b=>{const r=await sb.from('events').delete().eq('id',b.dataset.id);if(!r.error)await log('حذف حدث',b.dataset.id,{event:b.dataset.id});if(r.error){msg='فشل: '+r.error.message}else msg='';await load();show()},
+  addp:async()=>{const k=v('pe'),e=EV.find(x=>x[0]===k),mid=v('pm');
+    const payload={p_member:mid,p_type:k,p_label:e[1],p_cat:e[2],p_pts:cfg.vals[k],p_note:v('pn')||null,p_date:v('pd')||null};
+    const p=pendStart('points',payload);
+    const r=await sb.rpc('add_points',{...payload,p_request:p.id});
+    if(r.error){msg=/different payload|conflict/i.test(r.error.message)?'المفتاح ده اتستخدم قبل كده لعملية تانية. جرّب تاني بعد ما تتأكد.':('فشل: '+r.error.message);return show()}
+    pendDone('points',p.id);
+    await log('تسجيل نقاط',nm(mid)+' — '+e[1],{member:mid,type:k,pts:cfg.vals[k]});
+    banner=(r.data&&r.data.status==='already')?'العملية دي كانت متسجلة قبل كده، مفيش تكرار.':('تم تسجيل النقاط لـ'+nm(mid)+'.');
+    msg='';await load();show()},
+  delev:async b=>{const r=await sb.from('events').delete().eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'events',b.dataset.id,'تحذف');if(!c.ok){msg=c.msg;return show()}await log('حذف حدث',b.dataset.id,{event:b.dataset.id});banner='تم حذف الحدث.';msg='';await load();show()},
   addt:async()=>{const title=v('tt').trim();if(!title){msg='اكتب العنوان.';return show()}const mode=v('tg')||'all';const picked=pts.find(p=>p.id===v('tw'));const team=(mode==='one')?(((picked&&picked.teams)||[])[0]||null):((isLead()&&me.lead_of)?me.lead_of:(v('tm')||null));const pri=v('tp'),due=v('td')||null;const active=cnt().filter(p=>p.status!=='inactive');if(mode==='one'){return run(sb.from('tasks').insert({title,team,assignee:v('tw')||null,pri,due:due||null}))}const mem=mode==='all'?(isAdmin()?active:active.filter(p=>(p.teams||[]).includes(me.lead_of))):active.filter(p=>(p.teams||[]).includes(team));if(!mem.length){msg='مفيش أعضاء نشطين مطابقين للاختيار ده.';return show()}const gid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());return run(sb.from('tasks').insert(mem.map(p=>({title,team:team||(p.teams||[])[0]||null,assignee:p.id,pri,due:due||null,group_id:gid,status:'prog'}))))},
   tg:b=>{document.querySelectorAll('.ch.g-'+b.dataset.g).forEach(r=>r.classList.toggle('open'))},
-  deltk:b=>run(sb.from('tasks').delete().eq('id',b.dataset.id)),
-  back:b=>run(sb.from('tasks').update({status:'prog'}).eq('id',b.dataset.id)),
+  deltk:async b=>{const r=await sb.from('tasks').delete().eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'tasks',b.dataset.id,'تحذف');if(!c.ok){msg=c.msg;return show()}await log('حذف تاسك',b.dataset.id,{task:b.dataset.id});banner='اتحذف التاسك.';msg='';await load();show()},
+  back:async b=>{const r=await sb.from('tasks').update({status:'prog'}).eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'tasks',b.dataset.id,'تعدّل');if(!c.ok){msg=c.msg;return show()}await log('رجوع للتعديل',b.dataset.id,{task:b.dataset.id});banner='رجّعت التاسك للتعديل.';msg='';await load();show()},
   sub:async b=>{
     const id=b.dataset.id;
     const inp=document.getElementById('f'+id);
@@ -322,11 +433,13 @@ const acts={
     if(r.error){msg='فشل فتح الملف: '+r.error.message;return show()}
     window.open(r.data.signedUrl,'_blank');
   },
-  ok:async b=>{const t=tasks.find(x=>x.id===b.dataset.id);if(!t)return;
+  ok:async b=>{const t=tasks.find(x=>x.id===b.dataset.id);if(!t){msg='التاسك مش موجود، أو اتحذف قبل كده. حدّث الصفحة وجرّب تاني.';return show()}
     const r=await approveTask(t);
     if(r.err){msg=r.err;await load();return show()}
     await log('اعتماد تاسك',t.title,{task:t.id,assignee:t.assignee});
-    msg='';await load();show()},
+    msg='';
+    banner=r.already?'التاسك كان معتمد قبل كده، مفيش نقاط جديدة.':('تم اعتماد التاسك واتحسبت نقاطه ('+(r.rows||0)+' صف).');
+    await load();show()},
   okg:async b=>{const g=b.dataset.g;
     const rows=tasks.filter(t=>t.group_id===g&&t.status==='review');
     if(!rows.length){msg='مفيش تسليمات مستنية اعتماد في المجموعة دي.';return show()}
@@ -354,16 +467,24 @@ const acts={
     await load(); show();
   },
   saveatt:async()=>{
-    const d=v('ad')||today(), note=v('an')||null, ev=[];
+    const note=v('an')||null, ev=[];
     const map={present:['attend','حضور جلسة','C'],absent:['absent','غياب بدون عذر','C'],late:['late','تأخير متكرر','C']};
     for(const p of pts){const st=v('a_'+p.id); const m=map[st]; if(!m) continue;
-      ev.push({member_id:p.id,type:m[0],label:m[1],cat:m[2],pts:cfg.vals[m[0]],date:d,note});}
+      ev.push({member_id:p.id,type:m[0],label:m[1],cat:m[2],pts:cfg.vals[m[0]],note});}
     if(!ev.length){msg='محددتش حالة لحد.';return show()}
-    const r=await sb.from('events').insert(ev);
-    if(r.error){msg='فشل: '+r.error.message;return show()}
-    banner=`اتسجل حضور ${ev.length} عضو بتاريخ ${d}.`; await load(); show();
+    const payload={p_rows:ev};
+    const p=pendStart('attendance',payload);
+    const r=await sb.rpc('record_attendance',{...payload,p_request:p.id});
+    if(r.error){msg=/different payload|conflict/i.test(r.error.message)?'المفتاح ده اتستخدم قبل كده لعملية تانية. جرّب تاني بعد ما تتأكد.':('فشل: '+r.error.message);return show()}
+    pendDone('attendance',p.id);
+    const d=r.data||{};
+    const det=(d.already_today_detail||[]).map(x=>x&&x.label?x.label:(x&&x.type)||'').filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(' · ');
+    banner=`اتسجل حضور ${d.inserted||0} عضو بتاريخ ${d.date||today()}`+((d.already_today||d.already_sent)?` · ${(d.already_today||0)+(d.already_sent||0)} كانوا متسجلين قبل كده`+(det?` (الحالة المسجّلة: ${det} — لو دي غلط، امسح الصف من آخر الأحداث وأعد التسجيل)`:'') :'')+'.';
+    msg=''; await load(); show();
   },
   csv:()=>dlCSV(),
+  retry:async()=>{ await load(); show() },
+  pendretry:async()=>{ await pendRetryAll() },
   goreview:()=>{tfilter='review';tab='tsk';banner='';msg='';show()},
   tf_all:()=>{tfilter='all';show()},
   tf_rev:()=>{tfilter='review';show()},
@@ -373,7 +494,7 @@ const acts={
   confirmdel:async b=>{
     const no=b.dataset.no;
     const r=await sb.rpc('admin_delete_member',{p_member_no:no});
-    if(r.error){msg='فشل الحذف: '+r.error.message;return show()}
+    if(r.error){const m=String(r.error.message||'');msg=/not found|no such/i.test(m)?('العضو '+no+' مش موجود، أو اتحذف قبل كده.'):/not allowed/i.test(m)?'مش من حقك تحذف العضو ده.':('فشل الحذف: '+m);return show()}
     await log('حذف عضو',no,{member_no:no});
     delId=null;msg='';banner=`اتحذف العضو ${no} وكل بياناته.`;await load();show();
   },
@@ -384,8 +505,9 @@ const acts={
     if(teams.length>2){msg='أقصى عدد تيمات للعضو اتنين.';return show()}
     const role=v('er')||p.role, st=v('es')||p.status, leadOf=v('elo')||null;
     if(p.id===me.id&&(role!==p.role||st!==p.status)){msg='مش مسموح تغيّر دورك أو حالتك انت نفسك.';return show()}
-    const r=await sb.from('profiles').update({teams,team:teams[0]||null,role,lead_of:leadOf,status:st}).eq('id',p.id);
-    if(r.error){msg='فشل: '+r.error.message;return show()}
+    const r=await sb.from('profiles').update({teams,team:teams[0]||null,role,lead_of:leadOf,status:st}).eq('id',p.id).select('id');
+    const c=await mustAffect(r,'profiles',p.id,'تعدّل');
+    if(!c.ok){msg=c.msg;return show()}
     await log('تعديل عضو',p.name,{member:p.id,role,status:st,teams,lead_of:leadOf});
     editId=null;msg='';banner=`اتحدّثت بيانات ${p.name}.`;await load();show();
   },
@@ -402,15 +524,18 @@ const acts={
     for(const e of EV){const x=num('sv_'+e[0]);if(x===null){msg='قيمة غير صحيحة في '+e[1];return show()}nc.vals[e[0]]=x}
     if(!(nc.w1>nc.w2&&nc.w2>nc.rev)){msg='لازم إنذار أول > إنذار ثانٍ > حد المراجعة.';return show()}
     if(nc.lead<=0){msg='حد القيادة لازم يكون أكبر من صفر.';return show()}
-    const r=await sb.from('settings').update({cfg:nc}).eq('id',1);
+    const r=await sb.from('settings').update({cfg:nc}).eq('id',1).select('id');
     if(r.error){msg='فشل: '+r.error.message;return show()}
+    if(!(r.data||[]).length){msg='مش من حقك تعدّل الإعدادات.';return show()}
     await log('تغيير الإعدادات','إعدادات النقاط والحدود',{cfg:nc});
     banner='اتحفظت الإعدادات واتعاد حساب النقاط.';msg='';await load();show();
   }
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b){tab=b.dataset.t;tfilter='all';mview=null;editId=null;delId=null;show()}});
+function setTab(k,push){tab=k;tfilter='all';mview=null;editId=null;delId=null;banner='';msg='';if(push){try{history.pushState({tab:k},'','#'+k)}catch(e){}}show()}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)setTab(b.dataset.t,true)});
+window.addEventListener('popstate',()=>{const st=history.state&&history.state.tab;const k=st||(location.hash||'').replace('#','');if(k&&k!==tab){tab=k;tfilter='all';mview=null;editId=null;delId=null;banner='';msg='';show()}});
 $('out').onclick=async()=>{await sb.auth.signOut();me=null;cfg=null;msg='';banner='';tfilter='all';mf={team:'',st:''};editId=null;mview=null;delId=null;tab='mem';show()};
-show();boot();
+$('app').innerHTML=skel();boot();
 </script>
 </body>
 </html>
