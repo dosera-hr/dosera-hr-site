@@ -998,6 +998,20 @@ img,svg,canvas{max-width:100%}
 .ansbox{margin:8px 0;border:1px solid var(--line,#23324a);border-radius:10px;padding:8px 10px;display:grid;gap:6px}
 .ans{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12.5px}
 .ans b{color:var(--muted,#93a4bd);font-weight:600;min-width:90px}
+
+/* answers panel: label above value, long answers and long file names stay inside the card on mobile */
+.ansbox{grid-template-columns:minmax(0,1fr)}
+.ans{display:block}
+.ans b{display:block;min-width:0}
+.ans .tiny{overflow-wrap:anywhere;white-space:pre-wrap}
+.ans .btn{white-space:normal;overflow-wrap:anywhere;text-align:start;justify-content:flex-start;max-width:100%}
+/* approve options: no-points button + custom points row */
+.btn.red{--btn-bg:#d13c3c;--btn-fg:#fff;--btn-bd:rgba(0,0,0,.08);box-shadow:0 1px 0 rgba(255,255,255,.16) inset, var(--sh-1)}
+.btn.red:hover{--btn-bg:#b83232}
+.titem-p{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;margin-top:2px}
+.titem-p label{margin:0;flex:0 0 auto}
+.titem-p input{flex:1 1 90px;min-width:80px;max-width:140px;min-height:38px;padding:6px 10px;text-align:center;font-family:var(--font-num)}
+.titem-p .btn{flex:0 0 auto}
 </style>
 </head>
 <body>
@@ -1214,9 +1228,10 @@ async function mustAffect(res,table,id,verb){
   if(n>0)return {ok:true,n};
   return {ok:false,msg:await zeroRowMsg(table,id,verb)};
 }
-async function approveTask(t){
+async function approveTask(t,points){
   if(t.assignee===me.id)return{err:"مينفعش تعتمد مهمتك، خلي مسؤول تاني يعتمده."};
-  const form='approve:'+t.id, payload={p_task:t.id};
+  const pts=(points==null?null:Math.round(Number(points)));
+  const form='approve:'+t.id+(pts==null?'':':'+pts), payload=(pts==null?{p_task:t.id}:{p_task:t.id,p_points:pts});
   const p=pendStart(form,payload);
   const r=await sb.rpc('approve_task_atomic',{...payload,p_request:p.id});
   if(r.error){
@@ -1533,6 +1548,30 @@ if(mode==='one'){q1=sb.from('tasks').insert({title,team,assignee:v('tw')||null,p
         if(del.error||back.error||!(back.data||[]).length){toast('العملية اتنفذت وفضلت زي ما هي — تعذر التراجع.','err');return}
         await load();show();toast('اترجع: المهمة رجعت للمراجعة والنقاط اتشالت.','ok');
       });}
+    await load();show()},
+  okzero:async b=>{const t=tasks.find(x=>x.id===b.dataset.id);if(!t){msg='المهمة مش موجودة، أو اتحذفت قبل كده. حدّث الصفحة وجرّب تاني.';return show()}
+    const r=await approveTask(t,0);
+    if(r.err){msg=r.err;await load();return show()}
+    await log('اعتماد بدون نقاط',t.title,{task:t.id,assignee:t.assignee,points:0,mode:'none'});
+    msg='';banner=r.already?'المهمة كان معتمد قبل كده.':'اتعمدت المهمة من غير نقاط، ومفيش أي نقاط اتسجلت.';
+    if(!r.already){const tid=t.id;undoBar('اتعمدت المهمة من غير نقاط.',async()=>{
+      const back=await sb.from('tasks').update({status:'review',awarded:false}).eq('id',tid).select('id');
+      if(back.error||!(back.data||[]).length){toast('العملية اتنفذت وفضلت زي ما هي — تعذر التراجع.','err');return}
+      await load();show();toast('اترجع: المهمة رجعت للمراجعة.','ok');});}
+    await load();show()},
+  okpts:async b=>{const t=tasks.find(x=>x.id===b.dataset.id);if(!t){msg='المهمة مش موجودة، أو اتحذفت قبل كده. حدّث الصفحة وجرّب تاني.';return show()}
+    const el=document.getElementById('ap'+t.id);const raw=el?String(el.value).trim():'';
+    const n=Number(raw);
+    if(!raw||!isFinite(n)||n<0||Math.round(n)!==n){msg='اكتب عدد نقاط صحيح (صفر أو أكثر).';return show()}
+    const r=await approveTask(t,n);
+    if(r.err){msg=r.err;await load();return show()}
+    await log('اعتماد بـ '+n+' نقاط',t.title,{task:t.id,assignee:t.assignee,points:n,mode:(n>0?'custom':'none')});
+    msg='';banner=r.already?'المهمة كان معتمد قبل كده، مفيش نقاط جديدة.':('اتعمدت المهمة واتسجل '+n+' نقطة.');
+    if(!r.already&&r.req){const tid=t.id,req=r.req;undoBar('اتعمدت المهمة بـ '+n+' نقطة.',async()=>{
+      const del=await sb.from('events').delete().eq('request_id',req).select('id');
+      const back=await sb.from('tasks').update({status:'review',awarded:false}).eq('id',tid).select('id');
+      if(del.error||back.error||!(back.data||[]).length){toast('العملية اتنفذت وفضلت زي ما هي — تعذر التراجع.','err');return}
+      await load();show();toast('اترجع: المهمة رجعت للمراجعة والنقاط اتشالت.','ok');});}
     await load();show()},
   okg:async b=>{const g=b.dataset.g;
     const rows=tasks.filter(t=>t.group_id===g&&t.status==='review');
@@ -2911,7 +2950,7 @@ function taskItem(t,mode){
     <div class="titem-a">
       ${mine?subForm(t):''}
       ${mode==='admin'&&(t.form_fields&&t.form_fields.length)&&!t.submitted_at?`<button class="btn s g" data-do="fedit" data-id="${t.id}" data-g="${t.group_id||''}">تعديل الحقول</button>`:''}
-      ${mode==='admin'&&['review','preapproved'].includes(t.status)&&!mine?`<button class="btn s gold" data-do="ok" data-id="${t.id}">${svg('check')} اعتماد + نقاط</button><button class="btn s g" data-do="back" data-id="${t.id}">رجوع للتعديل</button>`:''}
+      ${mode==='admin'&&['review','preapproved'].includes(t.status)&&!mine?`<button class="btn s gold" data-do="ok" data-id="${t.id}">${svg('check')} اعتماد + نقاط</button><button class="btn s red" data-do="okzero" data-id="${t.id}">اعتماد بدون نقاط</button><button class="btn s g" data-do="back" data-id="${t.id}">رجوع للتعديل</button>`:''}
       ${leadTeam&&t.status==='review'&&!mine&&LRET.id!==t.id?`<button class="btn s gold" data-do="lpre" data-id="${t.id}">${svg('check')} اعتماد مبدئي</button><button class="btn s g" data-do="lretform" data-id="${t.id}">إرجاع للعضو</button>`:''}
       ${leadTeam&&t.status==='review'&&!mine&&LRET.id===t.id?`<div class="subform"><input id="lrn${t.id}" placeholder="ملاحظة للعضو (اختياري)" autofocus><button class="btn s g" data-do="lret" data-id="${t.id}">تأكيد الإرجاع</button><button class="btn s" data-do="lretcancel">إلغاء</button></div>`:''}
       ${leadTeam&&t.status==='preapproved'?`<span class="tiny muted">معتمد مبدئيًا — مستنية الاعتماد النهائي من الإدارة.</span>`:''}
@@ -2920,8 +2959,23 @@ function taskItem(t,mode){
         return `<button class="btn s ${tg?'':'ghost'}" data-do="watask" data-id="${t.id}"${tg?'':' disabled'}>ابعت على واتساب</button><button class="btn s g" data-do="wacopytask" data-id="${t.id}">نسخ الرسالة</button>${sent?'<span class="chip ok">اتبعت</span>':''}${!tg?'<span class="tiny muted">محتاج رقم أو يوزر</span>':''}`})():''}
       ${mode==='admin'?`<button class="iconbtn" data-do="deltk" data-id="${t.id}" aria-label="حذف">${svg('x')}</button>`:''}
     </div>
+    ${mode==='admin'&&['review','preapproved'].includes(t.status)&&!mine?`<div class="titem-p"><label for="ap${t.id}">نقاط مخصصة</label><input id="ap${t.id}" data-ap="${t.id}" type="number" inputmode="numeric" min="0" step="1" value="${defPts(t)}"><button class="btn s gold" data-do="okpts" data-id="${t.id}">اعتماد بـ ${defPts(t)} نقاط</button></div>`:''}
   </div>`;
 }
+function defPts(t){
+  const a=(cfg&&cfg.vals)?Number(cfg.vals.submit||0):0, b=(cfg&&cfg.vals)?Number(cfg.vals.ontime||0):0;
+  let onTime=true;
+  if(t.due&&t.submitted_at){onTime=(new Date(t.submitted_at).getTime()<=new Date(t.due+'T23:59:59').getTime())}
+  return a+(onTime?b:0);
+}
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(!el||!el.dataset||!el.dataset.ap)return;
+  const box=el.closest('.titem-p'); if(!box)return;
+  const btn=box.querySelector('[data-do="okpts"]'); if(!btn)return;
+  const n=String(el.value||'').trim();
+  btn.textContent='اعتماد بـ '+(n||'0')+' نقاط';
+});
 function groupHead(rows,mode){
   const done=rows.filter(t=>['review','preapproved','done'].includes(t.status)).length;
   const pct=Math.round(done/rows.length*100);
