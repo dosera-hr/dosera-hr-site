@@ -1,6 +1,7 @@
 /* DOSERA HR app-shell service worker.
-   Caches the shell only. Never caches API/Supabase responses. */
-const CACHE = 'dosera-shell-v4';
+   Caches the shell only. Never caches API/Supabase responses.
+   Also receives Web Push notifications for new tasks. */
+const CACHE = 'dosera-shell-v5';
 const SHELL = ['./', './index.html', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-512-maskable.png', './icons/apple-touch-icon.png',
@@ -46,4 +47,46 @@ self.addEventListener('fetch', e => {
       return res;
     }))
   );
+});
+
+/* ---------- Web Push ---------- */
+
+function readPush(e) {
+  if (!e.data) return {};
+  try { return e.data.json() || {}; } catch (_) {
+    try { return { body: e.data.text() }; } catch (__) { return {}; }
+  }
+}
+
+self.addEventListener('push', e => {
+  const d = readPush(e);
+  const title = d.title || 'عندك مهمة جديدة';
+  const options = {
+    body: d.body || 'افتح البوابة عشان تشوف التفاصيل.',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    dir: 'rtl',
+    lang: 'ar',
+    /* one notification per task: a repeat replaces itself instead of stacking */
+    tag: d.tag || 'dosera-task',
+    renotify: true,
+    data: { url: d.url || './#mine' }
+  };
+  e.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || './#mine', self.registration.scope).href;
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) {
+      if (c.url && c.url.indexOf(self.registration.scope) === 0) {
+        try { await c.focus(); } catch (_) {}
+        if ('navigate' in c) { try { await c.navigate(target); } catch (_) {} }
+        return;
+      }
+    }
+    if (self.clients.openWindow) await self.clients.openWindow(target);
+  })());
 });

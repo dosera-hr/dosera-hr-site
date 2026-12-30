@@ -1016,6 +1016,19 @@ img,svg,canvas{max-width:100%}
 .okgcf{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid rgba(216,178,106,.45);background:var(--gold-bg,rgba(216,178,106,.12));border-radius:var(--r-sm);padding:10px 12px;margin-bottom:10px}
 .okgcf span{font-size:var(--fs-sm);color:var(--text);flex:1 1 200px;min-width:0}
 .okgcf-a{display:flex;gap:8px;flex-wrap:wrap;margin-inline-start:auto}
+
+/* ---------- push notifications card ---------- */
+.ncard .card-h{margin-bottom:10px}
+.nrow{display:flex;align-items:flex-start;gap:10px}
+.nico{flex:0 0 auto;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;
+  background:var(--gold-bg);color:var(--gold-400);border:1px solid rgba(216,178,106,.26)}
+.nico svg{width:18px;height:18px}
+.nrow .note{margin:0;line-height:1.65}
+.nact{display:flex;margin-top:12px}
+.nact .btn{flex:1 1 auto}
+.ntx b{display:block;font-size:var(--fs-sm);margin-bottom:3px}
+.nprompt{border-color:rgba(216,178,106,.34);background:linear-gradient(180deg,rgba(216,178,106,.055),transparent)}
+.nprompt .nact{gap:8px}
 </style>
 </head>
 <body>
@@ -1086,6 +1099,7 @@ function saveTasksSent(){try{localStorage.setItem(TASKSENT_KEY,JSON.stringify([.
 let me=null,cfg=null,pts=[],evs=[],tasks=[],tab='mem',msg='',banner='';
 let tfilter='all',mf={team:'',st:'',q:''},editId=null,mview=null,mEv=[],mTk=[],delId=null,logRows=[],LRET={id:null},OKG=null,KEEP_OKG=false,MYEV=null,CONTACTS=null,RPT=null;
 let ANS={},FORMF=[],FORME=null;
+let PUSH_STATE='ask';
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{try{return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}catch(e){return new Date().toISOString().slice(0,10)}},isAdmin=()=>me?.role==='admin',isLead=()=>me?.role==='lead',v=id=>$(id)?.value;
 const validTab=k=>isAdmin()?['home','mem','tm','att','add','mine','pts','tsk','rep','log','set'].includes(k):isLead()?['home','mine','pts','mem','tsk'].includes(k):['home','mine'].includes(k);
@@ -1113,7 +1127,7 @@ async function boot(){
   const{data:{session}}=await sb.auth.getSession();if(!session)return show();
   const{data:p}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
   if(!p){await sb.auth.signOut();msg='الحساب مش مربوط بعضو.';return show()}
-  me=p;loading=true;show();await load();loading=false;const h=(location.hash||'').replace('#','');if(h&&validTab(h))tab=h;show();
+  me=p;loading=true;show();await load();loading=false;await pushRefresh();const h=(location.hash||'').replace('#','');if(h&&validTab(h))tab=h;show();
 }
 async function load(){
   let s,q,e,t,l,a;
@@ -1351,6 +1365,9 @@ function taskMsg(t,p){
 function isPermErr(err){const m=String(((err&&err.code)||'')+' '+((err&&err.message)||''));return /42501|permission denied|row-level security|not allowed/i.test(m)}
 async function run(q,okTxt,permTxt){loading=true;show();const r=await q;loading=false;if(r.error){msg=isPermErr(r.error)?(permTxt||'مش مسموح لك بالإجراء ده.'):('فشل: '+r.error.message)}else{msg='';banner=okTxt||'تم تنفيذ العملية.'}await load();show()}
 const acts={
+  notifon:async()=>{await pushEnable()},
+  notifoff:async()=>{await pushDisable()},
+  notiflater:async()=>{pushPromptMark();show()},
   addp:async()=>{const k=v('pe'),e=EV.find(x=>x[0]===k),mid=v('pm');
     const payload={p_member:mid,p_type:k,p_label:e[1],p_cat:e[2],p_pts:cfg.vals[k],p_note:v('pn')||null,p_date:v('pd')||null};
     const p=pendStart('points',payload);
@@ -1720,7 +1737,7 @@ $('app').innerHTML='<div class="boot"><div class="ring"></div><span>جارٍ ا�
    ===================================================================== */
 
 /* ---------------- icons ---------------- */
-const ICO={
+const ICO={bell:'<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
   home:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
   users:'<circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M17 11.5a3 3 0 1 0 0-6"/><path d="M18 20c0-2.4-.8-4.2-2-5.2"/>',
   cal:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="m9 15.5 2 2 4-4"/>',
@@ -2035,7 +2052,7 @@ function show(){
     :{home:memberHome,mine:myTasksCard};
   const errHtml=netErr?`<div class="errbar"><span>${pts.length?'تعذر تحديث البيانات من السيرفر. اللي ظاهر تحت آخر نسخة معروفة، وممكن يكون قديم.':'تعذر الاتصال بالسيرفر. اتأكد من الإنترنت وجرّب تاني.'}</span><button class="btn s g" data-do="retry">إعادة المحاولة</button></div>`:'';
   grabReveal();
-  A.innerHTML=(pendingBar?pendingBar():'')+revealHtml()+(errHtml||'')+(msg?`<div class="card" style="border-color:rgba(255,107,107,.3);background:var(--danger-bg);color:var(--danger);padding:12px 14px;font-size:13px">${esc(msg)}</div>`:'')+(views[tab]?views[tab]():'');
+  A.innerHTML=(pendingBar?pendingBar():'')+revealHtml()+(errHtml||'')+(msg?`<div class="card" style="border-color:rgba(255,107,107,.3);background:var(--danger-bg);color:var(--danger);padding:12px 14px;font-size:13px">${esc(msg)}</div>`:'')+(tab==='home'?notifPrompt():'')+(views[tab]?views[tab]():'');
   if(banner){toast(banner,'ok');banner=''}
   if(msg)toast(msg,'err');
   A.querySelectorAll('[data-do]').forEach(b=>b.onclick=async()=>{
@@ -3121,10 +3138,111 @@ function leadTask(){
   +`<div class="statstrip">${[['مهام الفريق',myT.length,'tasks',''],['تحت المراجعة',rev,'clock','warn'],['معتمد مبدئيًا',pre,'shield','warn'],['متأخرة',myT.filter(late).length,'alert','danger'],['مكتملة',myT.filter(t=>t.status==='done').length,'check','ok']].map(([l,n,i,tone])=>`<div class="ss"><span class="ss-ico ${tone}">${svg(i)}</span><div><b class="num">${n}</b><span>${l}</span></div></div>`).join('')}</div>`
   +taskForm('lead')+tfBar('lead',myT)+taskList(list,'lead');
 }
+
+/* ---------------- push notifications ---------------- */
+const VAPID_PUBLIC='BK2UL6q9BFB9-xxRqADkUbsJhH4yRM0N3D4KCKcOVVHJfV_Whog6TdfQzMjGC5LhGitt8vDfNudTW8t8fv6hKk8';
+function b64uToU8(b){const p='='.repeat((4-b.length%4)%4);const s=(b+p).replace(/-/g,'+').replace(/_/g,'/');
+  const r=atob(s);const a=new Uint8Array(r.length);for(let i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+
+function pushPromptKey(){return 'dosera.push.prompt:'+((me&&me.id)||'anon')}
+function pushPromptSeen(){try{return localStorage.getItem(pushPromptKey())==='1'}catch(e){return false}}
+function pushPromptMark(){try{localStorage.setItem(pushPromptKey(),'1')}catch(e){}}
+
+/* shown once, on the home tab, only until the member answers. Never asks for permission by itself. */
+function notifPrompt(){
+  if(PUSH_STATE!=='ask'&&PUSH_STATE!=='off')return '';
+  if(pushPromptSeen())return '';
+  return `<div class="card ncard nprompt">
+    <div class="nrow"><span class="nico">${svg('bell')}</span>
+      <div class="ntx"><b>فعّل إشعارات المهام</b>
+        <p class="note">أول ما تنزل لك مهمة جديدة هيوصلك تنبيه على الموبايل، حتى لو التطبيق مقفول.</p></div></div>
+    <div class="nact"><button class="btn s gold" data-do="notifon">تفعيل الإشعارات</button>
+      <button class="btn s g" data-do="notiflater">بعدين</button></div>
+  </div>`;
+}
+
+async function pushRefresh(){
+  try{
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){PUSH_STATE='unsupported';return}
+    const reg=await navigator.serviceWorker.getRegistration();
+    if(!reg){PUSH_STATE='ask';return}
+    const sub=await reg.pushManager.getSubscription();
+    if(Notification.permission==='denied'){PUSH_STATE='denied';return}
+    if(sub){PUSH_STATE='on';return}
+    PUSH_STATE=(Notification.permission==='granted')?'off':'ask';
+  }catch(e){PUSH_STATE='ask'}
+}
+
+async function pushEnable(){
+  try{
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+      toast('المتصفح ده مش بيدعم الإشعارات.','err');return}
+    let perm=Notification.permission;
+    if(perm==='denied'){PUSH_STATE='denied';show();return}
+    if(perm!=='granted'){
+      perm=await Notification.requestPermission();
+      if(perm!=='granted'){
+        pushPromptMark();PUSH_STATE=(perm==='denied')?'denied':'ask';show();
+        toast('من غير إذن مفيش إشعارات. تقدر تفعّلها بعدين من إعدادات المتصفح.','info');return}
+    }
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64uToU8(VAPID_PUBLIC)})}
+    const j=sub.toJSON();
+    const r=await sb.from('push_subscriptions').upsert({
+      member_id:me.id,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,
+      ua:(navigator.userAgent||'').slice(0,180),last_seen_at:new Date().toISOString()
+    },{onConflict:'endpoint'});
+    if(r.error){PUSH_STATE='off';pushPromptMark();show();toast('الإذن اتاخد، بس الحفظ فشل: '+r.error.message,'err');return}
+    pushPromptMark();PUSH_STATE='on';show();toast('تم تفعيل الإشعارات على الجهاز ده.','ok');
+  }catch(e){
+    PUSH_STATE='off';show();
+    toast('مقدرتش أفعّل الإشعارات: '+((e&&e.message)||'خطأ غير معروف'),'err');
+  }
+}
+
+async function pushDisable(){
+  try{
+    const reg=await navigator.serviceWorker.getRegistration();
+    const sub=reg?await reg.pushManager.getSubscription():null;
+    if(sub){
+      await sb.from('push_subscriptions').delete().eq('endpoint',sub.endpoint);
+      try{await sub.unsubscribe()}catch(e){}
+    }
+  }catch(e){}
+  pushPromptMark();
+  PUSH_STATE=(typeof Notification!=='undefined'&&Notification.permission==='granted')?'off':'ask';
+  show();toast('اتوقفت الإشعارات على الجهاز ده.','ok');
+}
+
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&me){pushRefresh().then(()=>{if(tab==='mine')show()})}
+});
+
+function notifCard(){
+  if(PUSH_STATE==='unsupported')return '';
+  const on=PUSH_STATE==='on';
+  let txt,act='';
+  if(PUSH_STATE==='denied'){
+    txt='الإشعارات مرفوضة من المتصفح. عشان تفعّلها: اضغط علامة القفل جنب العنوان ← الإشعارات ← السماح.';
+  }else if(on){
+    txt='هيوصلك إشعار على الموبايل ده لما تنزل لك مهمة جديدة، حتى لو التطبيق مقفول.';
+    act='<button class="btn s g" data-do="notifoff">إيقاف الإشعارات</button>';
+  }else{
+    txt='فعّل الإشعارات عشان يوصلك تنبيه على الموبايل أول ما تنزل لك مهمة جديدة.';
+    act='<button class="btn s gold" data-do="notifon">تفعيل الإشعارات</button>';
+  }
+  return `<div class="card ncard">
+    <div class="card-h"><h2>الإشعارات</h2>${on?'<span class="b ok">مفعّلة</span>':''}</div>
+    <div class="nrow"><span class="nico">${svg('bell')}</span><p class="note">${txt}</p></div>
+    ${act?`<div class="nact">${act}</div>`:''}
+  </div>`;
+}
+
 function myTasksCard(){
   const mine=tasks.filter(t=>t.assignee===me.id);
   const open=mine.filter(t=>!['done','cancel'].includes(t.status));
-  return `<div class="card"><div class="card-h"><h2>مهامي</h2><span class="muted tiny">${open.length} مفتوحة من ${mine.length}</span></div>
+  return notifCard()+`<div class="card"><div class="card-h"><h2>مهامي</h2><span class="muted tiny">${open.length} مفتوحة من ${mine.length}</span></div>
     ${mine.length?`<div class="tlist">${mine.map(t=>taskItem(t,'member')).join('')}</div>`
       :`<div class="empty">${svg('tasks')}<b>مفيش مهام</b><span>المهام اللي بتتسند لك هتظهر هنا.</span></div>`}</div>`;
 }
@@ -3693,6 +3811,6 @@ PATTERNS.push(
 );
 
 </script>
-<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=3',{scope:'./'}).catch(function(){})})}</script>
+<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js?v=4',{scope:'./'}).catch(function(){})})}</script>
 </body>
 </html>
