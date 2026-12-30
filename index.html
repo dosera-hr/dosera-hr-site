@@ -985,6 +985,19 @@ img,svg,canvas{max-width:100%}
   .sess-sub .muted{display:none}
   .att-st{justify-content:flex-start}
 }
+.flds{margin-top:14px;border:1px solid var(--line,#23324a);border-radius:12px;padding:12px;background:rgba(255,255,255,.02)}
+.flds-h{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.flds-a{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.fld{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px;border:1px dashed var(--line,#23324a);border-radius:10px;margin-bottom:8px}
+.fld select,.fld input[type=text],.fld input:not([type]){flex:0 1 150px;min-height:34px}
+.fld input[data-fi="label"]{flex:1 1 180px}
+.fld input[data-fi="options"]{flex:1 1 200px}
+.fchk{display:flex;align-items:center;gap:6px;font-size:12.5px;white-space:nowrap}
+.fld-a{display:flex;gap:6px;margin-inline-start:auto}
+.req{color:#ff6b6b;margin-inline-start:2px}
+.ansbox{margin:8px 0;border:1px solid var(--line,#23324a);border-radius:10px;padding:8px 10px;display:grid;gap:6px}
+.ans{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12.5px}
+.ans b{color:var(--muted,#93a4bd);font-weight:600;min-width:90px}
 </style>
 </head>
 <body>
@@ -1054,6 +1067,7 @@ let TASKSENT=new Set(); try{TASKSENT=new Set(JSON.parse(localStorage.getItem(TAS
 function saveTasksSent(){try{localStorage.setItem(TASKSENT_KEY,JSON.stringify([...TASKSENT]))}catch(e){}}
 let me=null,cfg=null,pts=[],evs=[],tasks=[],tab='mem',msg='',banner='';
 let tfilter='all',mf={team:'',st:'',q:''},editId=null,mview=null,mEv=[],mTk=[],delId=null,logRows=[],LRET={id:null},MYEV=null,CONTACTS=null,RPT=null;
+let ANS={},FORMF=[],FORME=null;
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{try{return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}catch(e){return new Date().toISOString().slice(0,10)}},isAdmin=()=>me?.role==='admin',isLead=()=>me?.role==='lead',v=id=>$(id)?.value;
 const validTab=k=>isAdmin()?['home','mem','tm','att','add','mine','pts','tsk','rep','log','set'].includes(k):isLead()?['home','mine','pts','mem','tsk'].includes(k):['home','mine'].includes(k);
@@ -1084,10 +1098,10 @@ async function boot(){
   me=p;loading=true;show();await load();loading=false;const h=(location.hash||'').replace('#','');if(h&&validTab(h))tab=h;show();
 }
 async function load(){
-  let s,q,e,t,l;
+  let s,q,e,t,l,a;
   try{
-    [s,q,e,t,l]=await Promise.all([sb.from('settings').select('cfg').single(),sb.from('points_v').select('*').order('name'),
-      sb.from('events').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(60),sb.from('tasks').select('*').order('due',{nullsFirst:false}),sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100)]);
+    [s,q,e,t,l,a]=await Promise.all([sb.from('settings').select('cfg').single(),sb.from('points_v').select('*').order('name'),
+      sb.from('events').select('*').order('date',{ascending:false}).order('created_at',{ascending:false}).limit(60),sb.from('tasks').select('*').order('due',{nullsFirst:false}),sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(100),sb.from('task_answers').select('task_id,answers')]);
   }catch(err){ netErr=true; msg=''; return false }
   const er=s.error||q.error||e.error||t.error;
   if(er){
@@ -1098,6 +1112,7 @@ async function load(){
   }
   netErr=false;
   cfg=s.data?.cfg; pts=q.data||[]; evs=e.data||[]; tasks=t.data||[]; logRows=l?.data||[];
+  ANS={}; (a&&a.data||[]).forEach(r=>{ANS[r.task_id]=r});
   MYEV=null;
   RPT=null;
   if(isAdmin()&&CONTACTS===null)loadContacts();
@@ -1334,7 +1349,27 @@ const acts={
     });
     msg='';await load();show()},
   delev:async b=>{const r=await sb.from('events').delete().eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'events',b.dataset.id,'تحذف');if(!c.ok){msg=c.msg;return show()}await log('حذف حدث',b.dataset.id,{event:b.dataset.id});banner='تم حذف الحدث.';msg='';await load();show()},
-  addt:async()=>{const title=v('tt').trim();if(!title){msg='اكتب العنوان.';return show()}let mode=v('tg')||'all';if(isLead()&&mode==='all')mode='team';const picked=pts.find(p=>p.id===v('tw'));if(isLead()&&mode==='one'&&(!picked||!(picked.teams||[]).includes(me.lead_of))){msg='تقدر تسند المهمة لعضو من فريقك بس.';return show()}const team=(mode==='one')?((isLead()&&me.lead_of)?me.lead_of:(((picked&&picked.teams)||[])[0]||null)):((isLead()&&me.lead_of)?me.lead_of:(v('tm')||null));const pri=v('tp'),due=v('td')||null;const active=cnt().filter(p=>p.status!=='inactive');if(mode==='one'){return run(sb.from('tasks').insert({title,team,assignee:v('tw')||null,pri,due:due||null}),null,'مينفعش تعمل مهمة غير لفريقك.')}const mem=mode==='all'?(isAdmin()?active:active.filter(p=>(p.teams||[]).includes(me.lead_of))):active.filter(p=>(p.teams||[]).includes(team));if(!mem.length){msg='مفيش أعضاء نشطين مطابقين للاختيار ده.';return show()}const gid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());return run(sb.from('tasks').insert(mem.map(p=>({title,team:team||(p.teams||[])[0]||null,assignee:p.id,pri,due:due||null,group_id:gid,status:'prog'}))),null,'مينفعش تعمل مهمة غير لفريقك.')},
+  fadd:()=>{syncFormF();FORMF.push({id:'f'+Math.random().toString(36).slice(2,8),type:'short',label:'',required:false,options:[]});show()},
+  fdel:b=>{syncFormF();FORMF.splice(+b.dataset.i,1);show()},
+  fup:b=>{syncFormF();const i=+b.dataset.i;if(i>0){const x=FORMF.splice(i,1)[0];FORMF.splice(i-1,0,x)}show()},
+  fdn:b=>{syncFormF();const i=+b.dataset.i;if(i<FORMF.length-1){const x=FORMF.splice(i,1)[0];FORMF.splice(i+1,0,x)}show()},
+  fedit:b=>{const g=b.dataset.g,id=b.dataset.id;const ids=g?tasks.filter(t=>t.group_id===g).map(t=>t.id):[id];
+    if(tasks.some(t=>ids.includes(t.id)&&t.submitted_at)){msg='مينفعش تعدل الحقول بعد أول تسليم.';return show()}
+    const t0=tasks.find(t=>t.id===ids[0]);FORMF=JSON.parse(JSON.stringify((t0&&t0.form_fields)||[]));FORME={ids,title:(t0&&t0.title)||''};msg='';tab='tsk';show()},
+  fsave:async()=>{syncFormF();if(!FORME)return;const bad=FORMF.find(f=>!f.label||(f.type==='select'&&(f.options||[]).length<2));if(bad){msg='كل حقل لازم يكون له اسم، والاختيار من متعدد محتاج اختيارين على الأقل.';return show()}
+    const ids=FORME.ids;loading=true;show();
+    const chk=await sb.from('tasks').select('id,submitted_at').in('id',ids);loading=false;
+    if(chk.error){msg='فشل: '+chk.error.message;return show()}
+    if((chk.data||[]).some(x=>x.submitted_at)){msg='مينفعش تعدل الحقول بعد أول تسليم.';return show()}
+    loading=true;show();
+    const r=await sb.from('tasks').update({form_fields:FORMF.length?FORMF:null}).in('id',ids).is('submitted_at',null).select('id');loading=false;
+    if(r.error){msg='فشل: '+r.error.message;return show()}
+    if(!(r.data||[]).length){msg='مفيش صفوف اتعدلت.';return show()}
+    FORMF=[];FORME=null;msg='';banner='اتعدلت حقول المهمة.';await load();show()},
+  fcancel:()=>{FORMF=[];FORME=null;msg='';show()},
+  csvtasks:()=>{dlTasksCSV()},
+  addt:async()=>{syncFormF();const bad=FORMF.find(f=>!f.label||(f.type==='select'&&(f.options||[]).length<2));if(bad){msg='كل حقل لازم يكون له اسم، والاختيار من متعدد محتاج اختيارين على الأقل.';return show()}const title=v('tt').trim();if(!title){msg='اكتب العنوان.';return show()}let mode=v('tg')||'all';if(isLead()&&mode==='all')mode='team';const picked=pts.find(p=>p.id===v('tw'));if(isLead()&&mode==='one'&&(!picked||!(picked.teams||[]).includes(me.lead_of))){msg='تقدر تسند المهمة لعضو من فريقك بس.';return show()}const team=(mode==='one')?((isLead()&&me.lead_of)?me.lead_of:(((picked&&picked.teams)||[])[0]||null)):((isLead()&&me.lead_of)?me.lead_of:(v('tm')||null));const pri=v('tp'),due=v('td')||null;const active=cnt().filter(p=>p.status!=='inactive');const fields=FORMF.length?FORMF:null;let q1;
+if(mode==='one'){q1=sb.from('tasks').insert({title,team,assignee:v('tw')||null,pri,due:due||null,form_fields:fields});loading=true;show();const r1=await q1;loading=false;if(r1.error){msg=isPermErr(r1.error)?'مينفعش تعمل مهمة غير لفريقك.':('فشل: '+r1.error.message);return show()}FORMF=[];FORME=null;msg='';banner='اتضافت المهمة.';await load();return show()}const mem=mode==='all'?(isAdmin()?active:active.filter(p=>(p.teams||[]).includes(me.lead_of))):active.filter(p=>(p.teams||[]).includes(team));if(!mem.length){msg='مفيش أعضاء نشطين مطابقين للاختيار ده.';return show()}const gid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());const q2=sb.from('tasks').insert(mem.map(p=>({title,team:team||(p.teams||[])[0]||null,assignee:p.id,pri,due:due||null,group_id:gid,status:'prog',form_fields:fields})));loading=true;show();const r2=await q2;loading=false;if(r2.error){msg=isPermErr(r2.error)?'مينفعش تعمل مهمة غير لفريقك.':('فشل: '+r2.error.message);return show()}FORMF=[];FORME=null;msg='';banner='اتضافت المهمة.';await load();return show()},
   tg:b=>{document.querySelectorAll('.ch.g-'+b.dataset.g).forEach(r=>r.classList.toggle('open'))},
   deltk:async b=>{const r=await sb.from('tasks').delete().eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'tasks',b.dataset.id,'تحذف');if(!c.ok){msg=c.msg;return show()}await log('حذف مهمة',b.dataset.id,{task:b.dataset.id});banner='اتحذف المهمة.';msg='';await load();show()},
   lpre:async b=>{const t=tasks.find(x=>x.id===b.dataset.id);
@@ -1433,25 +1468,50 @@ const acts={
   back:async b=>{const r=await sb.from('tasks').update({status:'prog'}).eq('id',b.dataset.id).select('id');const c=await mustAffect(r,'tasks',b.dataset.id,'تعدّل');if(!c.ok){msg=c.msg;return show()}await log('رجوع للتعديل',b.dataset.id,{task:b.dataset.id});banner='رجّعت المهمة للتعديل.';msg='';await load();show()},
   sub:async b=>{
     const id=b.dataset.id;
-    const inp=document.getElementById('f'+id);
-    const files=inp&&inp.files?[...inp.files]:[];
-    if(files.length>3){msg='أقصى عدد ملفات للمهمة 3.';return show()}
-    const big=files.find(f=>f.size>10*1024*1024);
+    const t=tasks.find(x=>x.id===id);
+    const fs=(t&&Array.isArray(t.form_fields))?t.form_fields:[];
+    const oldAns=((ANS[id]||{}).answers)||{};
+    const vals={};const fileEls=[];let missing='';
+    for(const f of fs){
+      const el=document.getElementById('v'+id+'_'+f.id);
+      if(f.type==='file'){fileEls.push([f,el]);continue}
+      const val=el?(el.value||'').trim():'';
+      vals[f.id]=val;
+      if(f.required&&!val)missing=missing?(missing+'، '+f.label):f.label;
+    }
+    for(const [f,el] of fileEls){
+      const keep=Array.isArray(oldAns[f.id])?oldAns[f.id]:[];
+      if(f.required&&!keep.length&&!(el&&el.files&&el.files.length))missing=missing?(missing+'، '+f.label):f.label;
+    }
+    if(missing){msg='لازم تملأ: '+missing;return show()}
+    const picked=[];
+    for(const [f,el] of fileEls){for(const x of [...((el&&el.files)||[])])picked.push([f,x])}
+    const legacyInp=document.getElementById('f'+id);
+    const legacyFiles=legacyInp&&legacyInp.files?[...legacyInp.files]:[];
+    for(const x of legacyFiles)picked.push([null,x]);
+    if(picked.length>3){msg='أقصى عدد ملفات للمهمة 3.';return show()}
+    const big=picked.map(x=>x[1]).find(x=>x.size>10*1024*1024);
     if(big){msg='الملف "'+big.name+'" أكبر من 10 ميجا.';return show()}
     const link=v('l'+id)||'';
-    const t=tasks.find(x=>x.id===id);
     const existing=(t&&t.file_paths)||[];
-    if(!link&&!files.length&&!existing.length){msg='لازم لينك أو ملف واحد على الأقل.';return show()}
+    if(!fs.length&&!link&&!picked.length&&!existing.length){msg='لازم لينك أو ملف واحد على الأقل.';return show()}
     const paths=[];
-    for(const f of files){
-      const clean=f.name.replace(/[^\w.\-]+/g,'_');
+    for(const [f,x] of picked){
+      const clean=x.name.replace(/[^\w.\-]+/g,'_');
       const path=me.id+'/'+id+'/'+Date.now()+'_'+clean;
-      const up=await sb.storage.from('submissions').upload(path,f,{upsert:true});
-      if(up.error){msg='فشل رفع '+f.name+': '+up.error.message;return show()}
-      paths.push(path);
+      const up=await sb.storage.from('submissions').upload(path,x,{upsert:true});
+      if(up.error){msg='فشل رفع '+x.name+': '+up.error.message;return show()}
+      paths.push([f,path]);
     }
-    const all=[...new Set([...existing,...paths])].slice(0,3);
-    const r=await sb.rpc('submit_task',{p_id:id,p_link:link,p_note:v('n'+id)||'',p_files:all});
+    const ans={...oldAns};
+    for(const f of fs){
+      if(f.type==='file'){const kept=Array.isArray(oldAns[f.id])?oldAns[f.id].slice():[];
+        const added=paths.filter(p=>p[0]&&p[0].id===f.id).map(p=>p[1]);
+        ans[f.id]=[...new Set([...kept,...added])].slice(0,3)}
+      else ans[f.id]=vals[f.id];
+    }
+    const all=[...new Set([...existing,...paths.map(p=>p[1])])].slice(0,3);
+    const r=await sb.rpc('submit_task',{p_id:id,p_link:link,p_note:v('n'+id)||'',p_files:all,p_values:ans});
     if(r.error){msg='فشل التسليم: '+r.error.message;return show()}
     msg='';banner='اتسلم المهمة.';await load();show();
   },
@@ -1925,6 +1985,7 @@ function show(){
     try{await acts[b.dataset.do](b)}finally{if(document.body.contains(b)){b.disabled=false;b.removeAttribute('aria-busy');delete b.dataset.busy}}
   });
   A.querySelectorAll('[data-f]').forEach(s=>{s.onchange=()=>{mf[s.dataset.f]=s.value;show()}});
+  A.querySelectorAll('.fi[data-fi="type"]').forEach(s=>{s.onchange=()=>{syncFormF();show()}});
   const tgSel=$('tg');if(tgSel){const sync=()=>{const a=$('tgt'),b=$('tgm');if(a)a.style.display=tgSel.value==='team'?'':'none';if(b)b.style.display=tgSel.value==='one'?'':'none'};tgSel.onchange=sync;sync()}
   if(typeof wireMembers==='function')wireMembers();
   A.querySelectorAll('[data-copy]').forEach(b=>b.onclick=()=>{
@@ -2826,7 +2887,18 @@ function taskMeta(t){
 }
 function subForm(t){
   if(['done','cancel'].includes(t.status))return '';
-  return `<div class="subform"><input id="l${t.id}" placeholder="لينك التسليم https://…"><input id="n${t.id}" placeholder="ملاحظة (اختياري)"><input id="f${t.id}" type="file" multiple>
+  const fs=Array.isArray(t.form_fields)?t.form_fields:[];
+  const ans=((ANS[t.id]||{}).answers)||{};
+  const flds=fs.map(f=>{
+    const id='v'+t.id+'_'+f.id, val=ans[f.id], req=f.required?'<span class="req">*</span>':'';
+    if(f.type==='long')return `<div class="fld"><label for="${id}">${esc(f.label)}${req}</label><textarea id="${id}" rows="3" placeholder="اكتب هنا…">${esc(val||'')}</textarea></div>`;
+    if(f.type==='select'){const opts=(f.options||[]).map(o=>`<option value="${esc(o)}"${String(val)===String(o)?' selected':''}>${esc(o)}</option>`).join('');
+      return `<div class="fld"><label for="${id}">${esc(f.label)}${req}</label><select id="${id}"><option value="">— اختار —</option>${opts}</select></div>`}
+    if(f.type==='file'){const cur=(Array.isArray(val)?val:[]).map(p=>`<button class="btn s g" data-do="dl" data-path="${esc(p)}" type="button">📎 ${esc(String(p).split('/').pop())}</button>`).join(' ');
+      return `<div class="fld"><label for="${id}">${esc(f.label)}${req}</label><input id="${id}" type="file" multiple>${cur?`<div class="tiny">${cur}</div>`:''}</div>`}
+    return `<div class="fld"><label for="${id}">${esc(f.label)}${req}</label><input id="${id}" placeholder="اكتب هنا…" value="${esc(val||'')}"></div>`;
+  }).join('');
+  return `<div class="subform">${flds}<input id="l${t.id}" placeholder="${fs.length?'لينك (اختياري) https://…':'لينك التسليم https://…'}"><input id="n${t.id}" placeholder="ملاحظة (اختياري)">${fs.some(f=>f.type==='file')?'':'<input id="f'+t.id+'" type="file" multiple>'}
     <button class="btn s" data-do="sub" data-id="${t.id}">${t.status==='review'?'تعديل التسليم':'تسليم'}</button></div>`;
 }
 function taskItem(t,mode){
@@ -2835,8 +2907,10 @@ function taskItem(t,mode){
   return `<div class="titem${t.group_id?' ch g-'+t.group_id:''}${t.group_id&&LRET.id===t.id?' open':''}">
     <div class="titem-t"><b>${esc(t.title)}</b>${t.link?`<a class="tiny" href="${/^https?:\/\//i.test(t.link)?esc(t.link):'#'}" target="_blank" rel="noopener noreferrer">${esc(t.link)}</a>`:''}${filesHtml(t)?`<div class="tiny">${filesHtml(t)}</div>`:''}</div>
     ${taskMeta(t)}
+    ${mode==='admin'?ansBox(t):''}
     <div class="titem-a">
       ${mine?subForm(t):''}
+      ${mode==='admin'&&(t.form_fields&&t.form_fields.length)&&!t.submitted_at?`<button class="btn s g" data-do="fedit" data-id="${t.id}" data-g="${t.group_id||''}">تعديل الحقول</button>`:''}
       ${mode==='admin'&&['review','preapproved'].includes(t.status)&&!mine?`<button class="btn s gold" data-do="ok" data-id="${t.id}">${svg('check')} اعتماد + نقاط</button><button class="btn s g" data-do="back" data-id="${t.id}">رجوع للتعديل</button>`:''}
       ${leadTeam&&t.status==='review'&&!mine&&LRET.id!==t.id?`<button class="btn s gold" data-do="lpre" data-id="${t.id}">${svg('check')} اعتماد مبدئي</button><button class="btn s g" data-do="lretform" data-id="${t.id}">إرجاع للعضو</button>`:''}
       ${leadTeam&&t.status==='review'&&!mine&&LRET.id===t.id?`<div class="subform"><input id="lrn${t.id}" placeholder="ملاحظة للعضو (اختياري)" autofocus><button class="btn s g" data-do="lret" data-id="${t.id}">تأكيد الإرجاع</button><button class="btn s" data-do="lretcancel">إلغاء</button></div>`:''}
@@ -2890,7 +2964,59 @@ function taskForm(scope){
       <button class="btn gold" data-do="addt">${svg('plus')} إضافة</button>
     </div>
     ${scope==='lead'?'<div class="note mt">القائد بيضيف مهام لفريقه بس. اعتماد المهام وتسجيل النقاط للأدمن.</div>':''}
+    ${scope==='admin'?formBuilder():''}
   </div>`;
+}
+function fldRow(f,i){
+  const t=f.type||'short';
+  return `<div class="fld">
+    <select class="fi" data-fi="type" data-i="${i}"><option value="short"${t==='short'?' selected':''}>نص قصير</option><option value="long"${t==='long'?' selected':''}>نص طويل</option><option value="select"${t==='select'?' selected':''}>اختيار من متعدد</option><option value="file"${t==='file'?' selected':''}>ملف</option></select>
+    <input class="fi" data-fi="label" data-i="${i}" value="${esc(f.label||'')}" placeholder="اسم الحقل">
+    ${t==='select'?`<input class="fi" data-fi="options" data-i="${i}" value="${esc((f.options||[]).join('، '))}" placeholder="الاختيارات مفصولة بفاصلة">`:''}
+    <label class="fchk"><input type="checkbox" class="fi" data-fi="required" data-i="${i}"${f.required?' checked':''}> إجباري</label>
+    <span class="fld-a"><button class="btn s g" data-do="fup" data-i="${i}" type="button" title="فوق">↑</button><button class="btn s g" data-do="fdn" data-i="${i}" type="button" title="تحت">↓</button><button class="btn s g" data-do="fdel" data-i="${i}" type="button" title="حذف">✕</button></span>
+  </div>`;
+}
+function formBuilder(){
+  const rows=FORMF.map((f,i)=>fldRow(f,i)).join('');
+  if(FORME)return `<div class="flds"><div class="flds-h"><b>حقول: ${esc(FORME.title)}</b><span class="tiny muted">بتعدل حقول مهمة موجودة</span></div>${rows}<div class="flds-a"><button class="btn s" data-do="fadd" type="button">+ إضافة حقل</button><button class="btn gold s" data-do="fsave" type="button">حفظ الحقول</button><button class="btn s g" data-do="fcancel" type="button">إلغاء</button></div></div>`;
+  return `<div class="flds"><div class="flds-h"><b>حقول الفورم</b><span class="tiny muted">اختياري · العضو هيملاها وقت التسليم</span></div>${rows}<div class="flds-a"><button class="btn s" data-do="fadd" type="button">+ إضافة حقل</button></div></div>`;
+}
+function syncFormF(){
+  const els=document.querySelectorAll('.fi');
+  if(!els.length)return;
+  els.forEach(el=>{const i=+el.dataset.i,k=el.dataset.fi,f=FORMF[i];if(!f)return;
+    if(k==='required')f.required=!!el.checked;
+    else if(k==='options')f.options=String(el.value||'').split(/[,،]/).map(s=>s.trim()).filter(Boolean);
+    else f[k]=el.value});
+}
+function ansBox(t){
+  const a=((ANS[t.id]||{}).answers)||{};
+  const fs=Array.isArray(t.form_fields)?t.form_fields:[];
+  if(!fs.length)return '';
+  const items=fs.map(f=>{const vv=a[f.id];let out='';
+    if(vv==null||vv===''||(Array.isArray(vv)&&!vv.length))out='<span class="muted tiny">—</span>';
+    else if(f.type==='file')out=(Array.isArray(vv)?vv:[]).map(p=>`<button class="btn s g" data-do="dl" data-path="${esc(p)}">📎 ${esc(String(p).split('/').pop())}</button>`).join(' ');
+    else out='<span class="tiny">'+esc(String(vv))+'</span>';
+    return `<div class="ans"><b>${esc(f.label)}</b>${out}</div>`}).join('');
+  return `<div class="ansbox">${items}</div>`;
+}
+function dlTasksCSV(){
+  const q=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';
+  const list=(tasks||[]).slice().sort((a,b)=>String(a.title).localeCompare(String(b.title),'ar'));
+  const labels=[];list.forEach(t=>(t.form_fields||[]).forEach(f=>{if(f.label&&labels.indexOf(f.label)<0)labels.push(f.label)}));
+  const head=['task','team','assignee','status','due','submitted_at','link','note',...labels,'files'];
+  const lines=[head.map(q).join(',')];
+  list.forEach(t=>{
+    const a=((ANS[t.id]||{}).answers)||{};
+    const cells=[t.title,t.team||'',nm(t.assignee),TST[t.status]||t.status,t.due||'',t.submitted_at||'',t.link||'',t.sub_note||''];
+    labels.forEach(l=>{const f=(t.form_fields||[]).find(x=>x.label===l);let val='';if(f){const vv=a[f.id];val=Array.isArray(vv)?vv.map(p=>String(p).split('/').pop()).join(' | '):(vv==null?'':String(vv))}cells.push(val)});
+    cells.push(((t.file_paths||[]).length));
+    lines.push(cells.map(q).join(','));
+  });
+  const blob=new Blob(['\ufeff'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
+  const a2=document.createElement('a');a2.href=URL.createObjectURL(blob);a2.download='dosera-tasks-'+today()+'.csv';document.body.appendChild(a2);a2.click();a2.remove();
+  banner='تم تنزيل ملف ردود المهام.';show();
 }
 function admTask(){
   const open=tasks.filter(t=>!['done','cancel'].includes(t.status)).length;
@@ -2900,7 +3026,7 @@ function admTask(){
   const list=typeof tfilter==='string'&&tfilter==='review'?tasks.filter(t=>t.status==='review')
     :tfilter==='preapp'?tasks.filter(t=>t.status==='preapproved')
     :tfilter==='mine'?tasks.filter(t=>t.assignee===me.id):tasks;
-  return sHead('المهام','إنشاء، متابعة، واعتماد التسليمات.','')
+  return sHead('المهام','إنشاء، متابعة، واعتماد التسليمات.','<button class="btn s g" data-do="csvtasks">'+svg('download')+' ردود المهام CSV</button>')
   +`<div class="statstrip">${[['المهام المفتوحة',open,'tasks',''],['تحت المراجعة',rev,'clock','warn'],['مستنية اعتماد نهائي',pre,'shield','warn'],['متأخرة',over,'alert','danger'],['مكتملة',tasks.filter(t=>t.status==='done').length,'check','ok']].map(([l,n,i,tone])=>`<div class="ss"><span class="ss-ico ${tone}">${svg(i)}</span><div><b class="num">${n}</b><span>${l}</span></div></div>`).join('')}</div>`
   +taskForm('admin')+tfBar('admin')+taskList(list,'admin');
 }
