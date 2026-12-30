@@ -1012,6 +1012,10 @@ img,svg,canvas{max-width:100%}
 .titem-p label{margin:0;flex:0 0 auto}
 .titem-p input{flex:1 1 90px;min-width:80px;max-width:140px;min-height:38px;padding:6px 10px;text-align:center;font-family:var(--font-num)}
 .titem-p .btn{flex:0 0 auto}
+/* bulk approve: inline confirmation */
+.okgcf{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid rgba(216,178,106,.45);background:var(--gold-bg,rgba(216,178,106,.12));border-radius:var(--r-sm);padding:10px 12px;margin-bottom:10px}
+.okgcf span{font-size:var(--fs-sm);color:var(--text);flex:1 1 200px;min-width:0}
+.okgcf-a{display:flex;gap:8px;flex-wrap:wrap;margin-inline-start:auto}
 </style>
 </head>
 <body>
@@ -1080,7 +1084,7 @@ const TASKSENT_KEY='dosera.tasks.sent';
 let TASKSENT=new Set(); try{TASKSENT=new Set(JSON.parse(localStorage.getItem(TASKSENT_KEY)||'[]'))}catch(e){}
 function saveTasksSent(){try{localStorage.setItem(TASKSENT_KEY,JSON.stringify([...TASKSENT]))}catch(e){}}
 let me=null,cfg=null,pts=[],evs=[],tasks=[],tab='mem',msg='',banner='';
-let tfilter='all',mf={team:'',st:'',q:''},editId=null,mview=null,mEv=[],mTk=[],delId=null,logRows=[],LRET={id:null},MYEV=null,CONTACTS=null,RPT=null;
+let tfilter='all',mf={team:'',st:'',q:''},editId=null,mview=null,mEv=[],mTk=[],delId=null,logRows=[],LRET={id:null},OKG=null,KEEP_OKG=false,MYEV=null,CONTACTS=null,RPT=null;
 let ANS={},FORMF=[],FORME=null;
 const $=id=>document.getElementById(id),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{try{return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}catch(e){return new Date().toISOString().slice(0,10)}},isAdmin=()=>me?.role==='admin',isLead=()=>me?.role==='lead',v=id=>$(id)?.value;
@@ -1576,11 +1580,31 @@ if(mode==='one'){q1=sb.from('tasks').insert({title,team,assignee:v('tw')||null,p
   okg:async b=>{const g=b.dataset.g;
     const rows=tasks.filter(t=>t.group_id===g&&t.status==='review');
     if(!rows.length){msg='مفيش تسليمات مستنية اعتماد في المجموعة دي.';return show()}
-    let done=0;const fail=[];
-    for(const t of rows){const r=await approveTask(t);if(r.err)fail.push(nm(t.assignee)+': '+r.err);else done++}
+    OKG={g,n:rows.length};KEEP_OKG=true;msg='';banner='';show()},
+  okgno:()=>{OKG=null;show()},
+  okgyes:async b=>{const g=b.dataset.g;OKG=null;
+    const rows=tasks.filter(t=>t.group_id===g&&t.status==='review');
+    if(!rows.length){msg='مفيش تسليمات مستنية اعتماد في المجموعة دي.';return show()}
+    let done=0;const fail=[],reqs=[],tids=[];
+    for(const t of rows){const r=await approveTask(t);
+      if(r.err)fail.push(nm(t.assignee)+': '+r.err);
+      else{done++;if(r.req){reqs.push(r.req);tids.push(t.id)}}}
     await log('اعتماد جماعي',rows[0].title,{group:g,approved:done,failed:fail.length});
     banner=done?('اتعمد '+done+' تسليم واتحسبت النقاط لكل واحد.'):'';
     msg=fail.length?('فشل '+fail.length+': '+fail.join(' / ')):'';
+    if(done&&reqs.length){
+      const reqList=reqs.slice(),tidList=tids.slice();
+      undoBar('اتعمد '+done+' تسليم.',async()=>{
+        const del=await sb.from('events').delete().in('request_id',reqList).select('id');
+        const back=await sb.from('tasks').update({status:'review',awarded:false}).in('id',tidList).select('id');
+        if(del.error||back.error){toast('التراجع ما كملش — راجع المجموعة.','err');await load();show();return}
+        const left=await sb.from('events').select('id').in('request_id',reqList);
+        const backN=(back.data||[]).length;
+        if(left.error||(left.data||[]).length||backN<tidList.length){
+          toast('التراجع ناقص — راجع المجموعة.','err');await load();show();return}
+        await load();show();toast('اترجع: '+backN+' تسليم رجع للمراجعة، والنقاط اللي اتكتبت في العملية دي اتشالت.','ok');
+      });
+    }
     await load();show()},
   newmember:async()=>{
     const name=(v('nn')||'').trim(); if(!name){msg='اكتب اسم العضو.';return show()}
@@ -1976,6 +2000,7 @@ function loginScreen(){
 }
 
 function show(){
+  if(!KEEP_OKG){OKG=null}KEEP_OKG=false;
   const A=$('app'),N=$('nav'),side=$('sidebar');
   if(me&&me.id!==PREFS_USER)loadPrefs(me.id);
   applyTheme();applyLang();
@@ -2984,6 +3009,7 @@ function groupHead(rows,mode){
     <div class="bar sm"><i style="width:${pct}%"></i></div>
     <button class="btn s g" data-do="tg" data-g="${rows[0].group_id}">فتح/قفل</button>
     ${mode==='admin'&&rows.some(t=>t.status==='review')?`<button class="btn s gold" data-do="okg" data-g="${rows[0].group_id}">اعتماد كل اللي سلّم</button>`:''}</div>
+    ${mode==='admin'&&OKG&&OKG.g===rows[0].group_id&&rows.filter(t=>t.status==='review').length?`<div class="okgcf"><span>هتعتمد ${rows.filter(t=>t.status==='review').length} تسليم في المجموعة دي، وهياخدوا نقاطهم المعتادة.</span><div class="okgcf-a"><button class="btn s gold" data-do="okgyes" data-g="${rows[0].group_id}">تأكيد الاعتماد</button><button class="btn s g" data-do="okgno">إلغاء</button></div></div>`:''}
     ${rows.map(t=>taskItem(t,mode)).join('')}</div>`;
 }
 function taskList(list,mode){
