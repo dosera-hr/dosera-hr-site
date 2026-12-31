@@ -1511,19 +1511,19 @@ if(mode==='one'){q1=sb.from('tasks').insert({title,team,assignee:v('tw')||null,p
     for(const f of fs){
       const el=document.getElementById('v'+id+'_'+f.id);
       if(f.type==='file'){fileEls.push([f,el]);continue}
-      const val=el?(el.value||'').trim():'';
+      const val=el?(el.value||'').trim():String(draftAll()['v'+id+'_'+f.id]||'').trim();
       vals[f.id]=val;
       if(f.required&&!val)missing=missing?(missing+'، '+f.label):f.label;
     }
     for(const [f,el] of fileEls){
       const keep=Array.isArray(oldAns[f.id])?oldAns[f.id]:[];
-      if(f.required&&!keep.length&&!(el&&el.files&&el.files.length))missing=missing?(missing+'، '+f.label):f.label;
+      if(f.required&&!keep.length&&!(el&&el.files&&el.files.length)&&!((el&&DRAFT_PICK[el.id])||[]).length)missing=missing?(missing+'، '+f.label):f.label;
     }
     if(missing){msg='لازم تملأ: '+missing;return show()}
     const picked=[];
-    for(const [f,el] of fileEls){for(const x of [...((el&&el.files)||[])])picked.push([f,x])}
+    for(const [f,el] of fileEls){const fl=(el&&el.files&&el.files.length)?[...el.files]:((el&&DRAFT_PICK[el.id])||[]);for(const x of fl)picked.push([f,x])}
     const legacyInp=document.getElementById('f'+id);
-    const legacyFiles=legacyInp&&legacyInp.files?[...legacyInp.files]:[];
+    const legacyFiles=(legacyInp&&legacyInp.files&&legacyInp.files.length)?[...legacyInp.files]:(DRAFT_PICK['f'+id]||[]);
     for(const x of legacyFiles)picked.push([null,x]);
     if(picked.length>3){msg='أقصى عدد ملفات للمهمة 3.';return show()}
     const big=picked.map(x=>x[1]).find(x=>x.size>10*1024*1024);
@@ -1549,7 +1549,7 @@ if(mode==='one'){q1=sb.from('tasks').insert({title,team,assignee:v('tw')||null,p
     const all=[...new Set([...existing,...paths.map(p=>p[1])])].slice(0,3);
     const r=await sb.rpc('submit_task',{p_id:id,p_link:link,p_note:v('n'+id)||'',p_files:all,p_values:ans});
     if(r.error){msg='فشل التسليم: '+r.error.message;return show()}
-    msg='';banner='اتسلم المهمة.';await load();show();
+    draftClear(id);msg='';banner='اتسلم المهمة.';await load();show();
   },
   dl:async b=>{
     const r=await sb.storage.from('submissions').createSignedUrl(b.dataset.path,3600);
@@ -2966,6 +2966,121 @@ function taskMeta(t){
     <span class="sep"></span><span class="tiny ${late(t)?'er':''}">${esc(t.due||(LANG==='en'?'No due date':'بدون ديدلاين'))}${late(t)?' · متأخر':''}</span>
     ${prChip(t.pri)}${stChip(t.status)}</div>`;
 }
+/* ---------- submission drafts: survive a re-render or a page reload ---------- */
+const DRAFT_PICK={};
+let DRAFT_MEM=null,DRAFT_UID=null;
+function draftKey(){return 'dosera:draft:'+((me&&me.id)||'anon')}
+function draftAll(){
+  const uid=(me&&me.id)||'anon';
+  if(DRAFT_MEM&&DRAFT_UID===uid)return DRAFT_MEM;
+  /* member changed on this device (logout / another login): start clean */
+  DRAFT_UID=uid;DRAFT_MEM={};
+  for(const k in DRAFT_PICK)delete DRAFT_PICK[k];
+  try{
+    const raw=localStorage.getItem(draftKey()),o=raw?JSON.parse(raw):null,cut=Date.now()-7*864e5;
+    if(o&&typeof o==='object'){for(const k in o){const r=o[k];if(r&&r.t>=cut&&typeof r.v==='string')DRAFT_MEM[k]=r.v}}
+  }catch(e){}
+  return DRAFT_MEM;
+}
+function draftFlush(){try{const o={},d=draftAll(),now=Date.now();for(const k in d)o[k]={v:d[k],t:now};localStorage.setItem(draftKey(),JSON.stringify(o))}catch(e){}}
+function draftPut(id,val){
+  if(!id)return;const d=draftAll();
+  if(val==null||val==='')delete d[id];else d[id]=val;
+  draftFlush();
+}
+function draftClear(tid){
+  const d=draftAll(),re=new RegExp('^(?:v'+tid+'_|l'+tid+'$|n'+tid+'$|f'+tid+'$)');
+  let ch=false;
+  for(const k in d){if(re.test(k)){delete d[k];ch=true}}
+  for(const k in DRAFT_PICK){if(re.test(k))delete DRAFT_PICK[k]}
+  if(ch)draftFlush();
+}
+function draftField(el){
+  if(!el||!el.id||!el.closest||!el.closest('.subform'))return null;
+  if(el.type==='file')return el.id;
+  return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)?el.id:null;
+}
+function pickStyles(){if(document.getElementById('pickStyles'))return;const s=document.createElement('style');s.id='pickStyles';
+s.textContent=[
+'.picked-note{margin-top:8px;padding:10px;border:1px dashed rgba(255,255,255,.18);border-radius:12px;display:flex!important;flex-direction:column!important;gap:8px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important}',
+'.picked-note .pk-row{display:flex!important;align-items:center!important;gap:10px!important;width:100%!important;min-width:0!important}',
+'.picked-note .pk-thumb{width:46px!important;height:46px!important;min-height:0!important;border-radius:10px!important;object-fit:cover;flex:0 0 auto!important;display:block!important}',
+'.picked-note .pk-ico{width:46px!important;height:46px!important;min-height:0!important;border-radius:10px!important;display:flex!important;align-items:center;justify-content:center;background:rgba(255,255,255,.06);font-size:18px;flex:0 0 auto!important}',
+'.picked-note .pk-meta{display:flex!important;flex-direction:column!important;gap:2px!important;min-width:0!important;flex:1 1 auto!important;text-align:start!important;width:auto!important}',
+'.picked-note .pk-name{font-size:12.5px!important;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block!important;max-width:100%!important}',
+'.picked-note .pk-sub{font-size:11px!important;opacity:.7;display:block!important}',
+'.picked-note .pk-hint{font-size:11.5px!important;opacity:.75;display:block!important;line-height:1.5}',
+'.picked-note .pk-x{flex:0 0 auto!important;width:auto!important;min-width:0!important;min-height:0!important;padding:6px 12px!important;font:inherit!important;font-size:12px!important;line-height:1.2!important;color:inherit!important;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:10px!important;cursor:pointer}'
+].join('\n');
+document.head.appendChild(s)}
+function draftPickNote(el,list){
+  const host=el&&el.parentElement;if(!host)return;
+  let box=host.querySelector('.picked-note');
+  if(!list||!list.length){if(box)box.remove();return}
+  pickStyles();
+  if(!box){box=document.createElement('div');box.className='picked-note';host.appendChild(box)}
+  box.querySelectorAll('img[src^="blob:"]').forEach(im=>{try{URL.revokeObjectURL(im.src)}catch(e){}});
+  box.innerHTML=list.map(f=>{
+    const isImg=/^image\//.test(f.type||'');
+    const u=isImg?(()=>{try{return URL.createObjectURL(f)}catch(e){return ''}})():'';
+    const thumb=u?`<img class="pk-thumb" src="${u}" alt="معاينة">`:`<span class="pk-ico" aria-hidden="true">📎</span>`;
+    const kb=Math.max(1,Math.round((f.size||0)/1024));
+    return `<div class="pk-row">${thumb}<span class="pk-meta"><b class="pk-name">${esc(f.name)}</b><span class="pk-sub">${kb} كيلوبايت · متحدد وجاهز</span></span><button type="button" class="pk-x" data-pick-del="${esc(el.id)}">شيل</button></div>`;
+  }).join('')+'<span class="pk-hint">بعد ما تختار الملف لازم تدوس «تسليم» عشان يتسجل.</span>';
+}
+function draftRestore(){
+  const d=draftAll();
+  document.querySelectorAll('.subform input,.subform textarea,.subform select').forEach(el=>{
+    if(!el.id)return;
+    if(el.type==='file'){
+      const list=DRAFT_PICK[el.id];
+      if(list&&list.length){
+        try{const dt=new DataTransfer();list.forEach(f=>dt.items.add(f));el.files=dt.files}catch(e){}
+        draftPickNote(el,list);
+      }
+      return;
+    }
+    const val=d[el.id];
+    if(val==null)return;
+    if(el.tagName==='SELECT'){
+      if(![...el.options].some(o=>o.value===val))return;
+      el.value=val;
+    }else{
+      el.value=val;
+    }
+    const box=el.closest('.subform');
+    if(box&&!box.querySelector('.draft-note')){
+      const n=document.createElement('div');n.className='tiny muted draft-note';
+      n.textContent='📝 اللي كتبته محفوظ على الجهاز — كمّل عادي.';
+      box.insertBefore(n,box.firstChild);
+    }
+  });
+}
+document.addEventListener('input',e=>{const id=draftField(e.target);if(id&&e.target.type!=='file')draftPut(id,e.target.value)});
+document.addEventListener('change',e=>{
+  const el=e.target,id=draftField(el);if(!id)return;
+  if(el.type==='file'){
+    const arr=[...((el.files)||[])];
+    if(arr.length)DRAFT_PICK[id]=arr.slice(0,3);else delete DRAFT_PICK[id];
+    draftPickNote(el,arr.slice(0,3));
+  }else if(el.tagName==='SELECT'){
+    draftPut(id,el.value);
+  }
+});
+(function(){
+  const orig=show;
+  show=function(){const r=orig.apply(this,arguments);try{draftRestore()}catch(e){}return r};
+})();
+document.addEventListener('click',e=>{
+  const b=e.target&&e.target.closest?e.target.closest('[data-pick-del]'):null;
+  if(!b)return;
+  e.preventDefault();
+  const id=b.getAttribute('data-pick-del');
+  delete DRAFT_PICK[id];
+  const el=document.getElementById(id);
+  if(el){try{el.value=''}catch(e2){}}
+  draftPickNote(el,[]);
+});
 function subForm(t){
   if(['done','cancel'].includes(t.status))return '';
   const fs=Array.isArray(t.form_fields)?t.form_fields:[];
@@ -3216,7 +3331,10 @@ async function pushDisable(){
 }
 
 document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState==='visible'&&me){pushRefresh().then(()=>{if(tab==='mine')show()})}
+  if(document.visibilityState==='visible'&&me){pushRefresh().then(()=>{
+    /* منعملش re-render وفيه فورم تسليم على الشاشة — ده كان بيمسح اللي العضو كتبه واختاره */
+    if(tab==='mine'&&!document.querySelector('.subform'))show()
+  })}
 });
 
 function notifCard(){
