@@ -3002,14 +3002,12 @@ function draftField(el){
 }
 function pickStyles(){if(document.getElementById('pickStyles'))return;const s=document.createElement('style');s.id='pickStyles';
 s.textContent=[
-'.picked-note{margin-top:8px;padding:10px;border:1px dashed rgba(255,255,255,.18);border-radius:12px;display:flex!important;flex-direction:column!important;gap:8px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important}',
-'.picked-note .pk-row{display:flex!important;align-items:center!important;gap:10px!important;width:100%!important;min-width:0!important}',
-'.picked-note .pk-thumb{width:46px!important;height:46px!important;min-height:0!important;border-radius:10px!important;object-fit:cover;flex:0 0 auto!important;display:block!important}',
-'.picked-note .pk-ico{width:46px!important;height:46px!important;min-height:0!important;border-radius:10px!important;display:flex!important;align-items:center;justify-content:center;background:rgba(255,255,255,.06);font-size:18px;flex:0 0 auto!important}',
-'.picked-note .pk-meta{display:flex!important;flex-direction:column!important;gap:2px!important;min-width:0!important;flex:1 1 auto!important;text-align:start!important;width:auto!important}',
-'.picked-note .pk-name{font-size:12.5px!important;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block!important;max-width:100%!important}',
-'.picked-note .pk-sub{font-size:11px!important;opacity:.7;display:block!important}',
-'.picked-note .pk-hint{font-size:11.5px!important;opacity:.75;display:block!important;line-height:1.5}',
+'.subform>.fld{min-width:0!important;max-width:100%!important}',
+'.subform input[type=file]{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important}',
+'.picked-note{margin-top:8px;padding:8px 10px;border:1px dashed rgba(255,255,255,.18);border-radius:12px;display:flex!important;align-items:center!important;gap:8px!important;width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important;overflow:hidden!important}',
+'.picked-note .pk-meta{display:flex!important;flex-direction:column!important;gap:1px!important;flex:1 1 auto!important;min-width:0!important;width:auto!important;text-align:start!important;overflow:hidden!important}',
+'.picked-note .pk-name{display:block!important;font-size:12.5px!important;font-weight:600;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important;min-width:0!important;direction:ltr!important;text-align:left!important}',
+'.picked-note .pk-sub{display:block!important;font-size:11px!important;opacity:.7;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important}',
 '.picked-note .pk-x{flex:0 0 auto!important;width:auto!important;min-width:0!important;min-height:0!important;padding:6px 12px!important;font:inherit!important;font-size:12px!important;line-height:1.2!important;color:inherit!important;background:rgba(255,255,255,.08)!important;border:1px solid rgba(255,255,255,.18)!important;border-radius:10px!important;cursor:pointer}'
 ].join('\n');
 document.head.appendChild(s)}
@@ -3019,14 +3017,10 @@ function draftPickNote(el,list){
   if(!list||!list.length){if(box)box.remove();return}
   pickStyles();
   if(!box){box=document.createElement('div');box.className='picked-note';host.appendChild(box)}
-  box.querySelectorAll('img[src^="blob:"]').forEach(im=>{try{URL.revokeObjectURL(im.src)}catch(e){}});
   box.innerHTML=list.map(f=>{
-    const isImg=/^image\//.test(f.type||'');
-    const u=isImg?(()=>{try{return URL.createObjectURL(f)}catch(e){return ''}})():'';
-    const thumb=u?`<img class="pk-thumb" src="${u}" alt="معاينة">`:`<span class="pk-ico" aria-hidden="true">📎</span>`;
     const kb=Math.max(1,Math.round((f.size||0)/1024));
-    return `<div class="pk-row">${thumb}<span class="pk-meta"><b class="pk-name">${esc(f.name)}</b><span class="pk-sub">${kb} كيلوبايت · متحدد وجاهز</span></span><button type="button" class="pk-x" data-pick-del="${esc(el.id)}">شيل</button></div>`;
-  }).join('')+'<span class="pk-hint">بعد ما تختار الملف لازم تدوس «تسليم» عشان يتسجل.</span>';
+    return `<span class="pk-meta"><b class="pk-name" title="${esc(f.name)}">${esc(f.name)}</b><span class="pk-sub">${kb} كيلوبايت · متحدد — دوس «تسليم»</span></span><button type="button" class="pk-x" data-pick-del="${esc(el.id)}">شيل</button>`;
+  }).join('');
 }
 function draftRestore(){
   const d=draftAll();
